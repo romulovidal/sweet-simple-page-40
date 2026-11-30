@@ -203,6 +203,50 @@ const AlunosTab = ({ inscricoes, tentativas, licoes, certificados, recarregar }:
   const [expandido, setExpandido] = useState<string | null>(null);
   const [acaoEm, setAcaoEm] = useState<string | null>(null);
   const [dataBatismo, setDataBatismo] = useState<Record<string, string>>({});
+  const [editandoAluno, setEditandoAluno] = useState<string | null>(null);
+  const [formAluno, setFormAluno] = useState({
+    nome: "",
+    data_nascimento: "",
+    whatsapp: "",
+    nome_responsavel: "",
+    whatsapp_responsavel: "",
+  });
+
+  const abrirEdicaoAluno = (insc: BatismoInscricao) => {
+    setFormAluno({
+      nome: insc.nome,
+      data_nascimento: insc.data_nascimento,
+      whatsapp: insc.whatsapp ?? "",
+      nome_responsavel: insc.nome_responsavel ?? "",
+      whatsapp_responsavel: insc.whatsapp_responsavel ?? "",
+    });
+    setEditandoAluno(insc.id);
+  };
+
+  const salvarDadosAluno = (insc: BatismoInscricao) =>
+    executar(insc.id, async () => {
+      const nome = formAluno.nome.trim();
+      if (!nome) throw new Error("O nome do aluno não pode ficar vazio");
+      if (!formAluno.data_nascimento) throw new Error("Informe a data de nascimento");
+      const { error } = await batismoDb()
+        .from("batismo_inscricoes")
+        .update({
+          nome,
+          data_nascimento: formAluno.data_nascimento,
+          whatsapp: formAluno.whatsapp.trim() || null,
+          nome_responsavel: formAluno.nome_responsavel.trim() || null,
+          whatsapp_responsavel: formAluno.whatsapp_responsavel.trim() || null,
+        })
+        .eq("id", insc.id);
+      if (error) {
+        if (error.message?.includes("WHATSAPP_RESPONSAVEL_OBRIGATORIO")) {
+          throw new Error("Aluno menor de idade precisa do WhatsApp do responsável");
+        }
+        throw error;
+      }
+      setEditandoAluno(null);
+      toast.success("Dados do aluno atualizados");
+    });
 
   const tentativasDo = (inscricaoId: string) =>
     tentativas.filter((t) => t.inscricao_id === inscricaoId);
@@ -312,7 +356,10 @@ const AlunosTab = ({ inscricoes, tentativas, licoes, certificados, recarregar }:
         return (
           <div key={insc.id} className="bg-[hsl(var(--dark-card))] rounded-xl overflow-hidden">
             <button
-              onClick={() => setExpandido(aberto ? null : insc.id)}
+              onClick={() => {
+                setExpandido(aberto ? null : insc.id);
+                setEditandoAluno(null);
+              }}
               className="w-full flex items-center gap-3 p-4 text-left"
             >
               <div className="flex-1 min-w-0">
@@ -368,6 +415,94 @@ const AlunosTab = ({ inscricoes, tentativas, licoes, certificados, recarregar }:
                     <p>Batismo: {formatarDataBR(new Date(`${insc.data_batismo}T12:00:00`))}</p>
                   )}
                 </div>
+
+                {/* Editar dados do aluno */}
+                {editandoAluno === insc.id ? (
+                  <div className="space-y-2 rounded-lg bg-[hsl(var(--dark-bg))] p-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Nome do aluno</Label>
+                      <Input
+                        value={formAluno.nome}
+                        onChange={(e) => setFormAluno((prev) => ({ ...prev, nome: e.target.value }))}
+                        className="bg-[hsl(var(--dark-card))] border-none h-9"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Data de nascimento</Label>
+                      <Input
+                        type="date"
+                        value={formAluno.data_nascimento}
+                        onChange={(e) =>
+                          setFormAluno((prev) => ({ ...prev, data_nascimento: e.target.value }))
+                        }
+                        className="bg-[hsl(var(--dark-card))] border-none h-9"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">WhatsApp do aluno</Label>
+                      <Input
+                        value={formAluno.whatsapp}
+                        onChange={(e) =>
+                          setFormAluno((prev) => ({ ...prev, whatsapp: e.target.value }))
+                        }
+                        className="bg-[hsl(var(--dark-card))] border-none h-9"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Nome do responsável (se menor)</Label>
+                      <Input
+                        value={formAluno.nome_responsavel}
+                        onChange={(e) =>
+                          setFormAluno((prev) => ({ ...prev, nome_responsavel: e.target.value }))
+                        }
+                        className="bg-[hsl(var(--dark-card))] border-none h-9"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">WhatsApp do responsável (se menor)</Label>
+                      <Input
+                        value={formAluno.whatsapp_responsavel}
+                        onChange={(e) =>
+                          setFormAluno((prev) => ({ ...prev, whatsapp_responsavel: e.target.value }))
+                        }
+                        className="bg-[hsl(var(--dark-card))] border-none h-9"
+                      />
+                    </div>
+                    <div className="flex gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        disabled={ocupado}
+                        onClick={() => void salvarDadosAluno(insc)}
+                      >
+                        {ocupado ? (
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                          <Save className="w-3.5 h-3.5 mr-1.5" />
+                        )}
+                        Salvar dados
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={ocupado}
+                        onClick={() => setEditandoAluno(null)}
+                      >
+                        <X className="w-3.5 h-3.5 mr-1.5" />
+                        Cancelar
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={ocupado}
+                    onClick={() => abrirEdicaoAluno(insc)}
+                  >
+                    <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                    Editar dados do aluno
+                  </Button>
+                )}
 
                 {/* Notas */}
                 <div className="grid grid-cols-2 gap-1.5 text-xs">

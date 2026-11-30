@@ -305,11 +305,7 @@ const BatismoInscricaoPage = () => {
             </div>
 
             {config && (
-              <CronogramaCurso
-                licoes={licoes}
-                iniciadoEm={new Date()}
-                intervaloHoras={config.intervalo_liberacao_horas}
-              />
+              <CronogramaCurso licoes={licoes} iniciadoEm={new Date()} />
             )}
           </>
         )}

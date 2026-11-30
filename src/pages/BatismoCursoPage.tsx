@@ -6,7 +6,7 @@ import CronogramaCurso from "@/components/batismo/CronogramaCurso";
 import { useBatismoConfig, useBatismoLicoes, useMinhaInscricao } from "@/hooks/useBatismo";
 import {
   calcularMedia,
-  dataLiberacaoLicao,
+  dataPrevistaLicao,
   estadoDaLicao,
   exercicioDaLicao,
   formatarDataBR,
@@ -197,19 +197,9 @@ const BatismoCursoPage = () => {
         {/* Trilha de lições */}
         <div className="space-y-2">
           {licoes.map((licao) => {
-            const estado = estadoDaLicao(
-              licao,
-              licoes,
-              tentativas,
-              iniciadoEm,
-              config?.intervalo_liberacao_horas ?? 24,
-            );
+            const estado = estadoDaLicao(licao, licoes, tentativas);
             const tent = exercicioDaLicao(tentativas, licao.id);
-            const dataLib = dataLiberacaoLicao(
-              iniciadoEm,
-              licao.ordem,
-              config?.intervalo_liberacao_horas ?? 24,
-            );
+            const dataLib = dataPrevistaLicao(licao, licoes, tentativas, iniciadoEm);
             const clicavel = estado === "liberada" || estado === "concluida";
             return (
               <button
@@ -243,7 +233,7 @@ const BatismoCursoPage = () => {
                       : estado === "liberada"
                         ? "Liberada — toque para estudar"
                         : estado === "aguardando_data"
-                          ? `Libera em ${formatarDataBR(dataLib)}`
+                          ? `Libera em ${formatarDataBR(dataLib)} às 6h`
                           : "Conclua a lição anterior"}
                   </p>
                 </div>
@@ -276,7 +266,6 @@ const BatismoCursoPage = () => {
           <CronogramaCurso
             licoes={licoes}
             iniciadoEm={iniciadoEm}
-            intervaloHoras={config.intervalo_liberacao_horas}
             tentativas={tentativas}
           />
         )}

@@ -1192,7 +1192,6 @@ const ConfigTab = ({
     tempo_exercicio_min: String(config.tempo_exercicio_min),
     questoes_prova_final: String(config.questoes_prova_final),
     tempo_prova_final_min: String(config.tempo_prova_final_min),
-    intervalo_liberacao_horas: String(config.intervalo_liberacao_horas),
     inscricoes_abertas: config.inscricoes_abertas,
   });
   const [salvando, setSalvando] = useState(false);
@@ -1208,7 +1207,6 @@ const ConfigTab = ({
           tempo_exercicio_min: Number(form.tempo_exercicio_min),
           questoes_prova_final: Number(form.questoes_prova_final),
           tempo_prova_final_min: Number(form.tempo_prova_final_min),
-          intervalo_liberacao_horas: Number(form.intervalo_liberacao_horas),
           inscricoes_abertas: form.inscricoes_abertas,
         })
         .eq("id", 1);
@@ -1228,7 +1226,6 @@ const ConfigTab = ({
     { key: "tempo_exercicio_min", label: "Tempo do exercício (min)", ajuda: "Ex.: 40" },
     { key: "questoes_prova_final", label: "Questões da prova final", ajuda: "Sorteadas do banco PF" },
     { key: "tempo_prova_final_min", label: "Tempo da prova final (min)", ajuda: "Ex.: 60" },
-    { key: "intervalo_liberacao_horas", label: "Intervalo entre lições (horas)", ajuda: "24 = 1 lição por dia" },
   ];
 
   return (

@@ -66,11 +66,7 @@ const BatismoPage = () => {
         ) : (
           <>
             {config && (
-              <CronogramaCurso
-                licoes={licoes}
-                iniciadoEm={iniciadoEm}
-                intervaloHoras={config.intervalo_liberacao_horas}
-              />
+              <CronogramaCurso licoes={licoes} iniciadoEm={iniciadoEm} />
             )}
 
             {inscricao ? (

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import PageHead from "@/components/PageHead";
 import { useBatismoConfig, useBatismoLicoes, useMinhaInscricao } from "@/hooks/useBatismo";
 import {
-  dataLiberacaoLicao,
+  dataPrevistaLicao,
   estadoDaLicao,
   exercicioDaLicao,
   formatarDataBR,
@@ -28,13 +28,7 @@ const BatismoLicaoPage = () => {
 
   const estado = useMemo(() => {
     if (!licao || !inscricao || !config) return null;
-    return estadoDaLicao(
-      licao,
-      licoes,
-      tentativas,
-      new Date(inscricao.iniciado_em),
-      config.intervalo_liberacao_horas,
-    );
+    return estadoDaLicao(licao, licoes, tentativas);
   }, [licao, licoes, tentativas, inscricao, config]);
 
   if (loadingLicoes || loadingInscricao) {
@@ -102,14 +96,10 @@ const BatismoLicaoPage = () => {
             <Lock className="w-8 h-8 mx-auto text-[hsl(var(--dark-muted))]" />
             <p className="text-base font-semibold">Esta lição ainda não está liberada</p>
             <p className="text-sm text-[hsl(var(--dark-muted))]">
-              {estado === "aguardando_data" && config
+              {estado === "aguardando_data"
                 ? `Ela libera em ${formatarDataBR(
-                    dataLiberacaoLicao(
-                      new Date(inscricao.iniciado_em),
-                      licao.ordem,
-                      config.intervalo_liberacao_horas,
-                    ),
-                  )}. Uma lição por dia, para você meditar com calma.`
+                    dataPrevistaLicao(licao, licoes, tentativas, new Date(inscricao.iniciado_em)),
+                  )} às 6h da manhã. Uma lição por dia, para você meditar com calma.`
                 : "Conclua a lição anterior para liberar esta."}
             </p>
             <Button onClick={() => navigate("/batismo/curso")} variant="secondary">

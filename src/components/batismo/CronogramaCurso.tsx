@@ -1,7 +1,7 @@
 import { CalendarDays, CheckCircle2, Lock, Clock } from "lucide-react";
 import {
-  dataLiberacaoLicao,
-  exercicioDaLicao,
+  dataPrevistaLicao,
+  estadoDaLicao,
   formatarDataBR,
   type BatismoLicao,
   type BatismoTentativa,
@@ -10,29 +10,25 @@ import {
 interface CronogramaCursoProps {
   licoes: BatismoLicao[];
   iniciadoEm: Date;
-  intervaloHoras: number;
   tentativas?: BatismoTentativa[];
   /** Mostra a prova final como última etapa do cronograma. */
   mostrarProvaFinal?: boolean;
 }
 
 /**
- * Cronograma do curso: data prevista de liberação de cada lição,
- * calculada a partir do início e do ritmo configurado no admin.
+ * Cronograma do curso: cada lição libera às 6h do dia seguinte à
+ * conclusão da anterior. A data da próxima lição é real; as demais
+ * são previsão no ritmo de 1 lição por dia.
  */
 const CronogramaCurso = ({
   licoes,
   iniciadoEm,
-  intervaloHoras,
   tentativas = [],
   mostrarProvaFinal = true,
 }: CronogramaCursoProps) => {
-  const agora = new Date();
   const totalDias = licoes.length > 0 ? licoes.length : 6;
-  const dataProva =
-    licoes.length > 0
-      ? dataLiberacaoLicao(iniciadoEm, licoes.length, intervaloHoras)
-      : iniciadoEm;
+  const ultima = licoes[licoes.length - 1];
+  const dataProva = ultima ? dataPrevistaLicao(ultima, licoes, tentativas, iniciadoEm) : iniciadoEm;
 
   return (
     <div className="bg-[hsl(var(--dark-card))] rounded-2xl p-4">
@@ -45,17 +41,16 @@ const CronogramaCurso = ({
       </p>
       <div className="space-y-2">
         {licoes.map((licao) => {
-          const data = dataLiberacaoLicao(iniciadoEm, licao.ordem, intervaloHoras);
-          const concluida = !!exercicioDaLicao(tentativas, licao.id);
-          const liberada = agora >= data;
+          const data = dataPrevistaLicao(licao, licoes, tentativas, iniciadoEm);
+          const estado = estadoDaLicao(licao, licoes, tentativas);
           return (
             <div
               key={licao.id}
               className="flex items-center gap-3 rounded-xl bg-[hsl(var(--dark-bg))] px-3 py-2.5"
             >
-              {concluida ? (
+              {estado === "concluida" ? (
                 <CheckCircle2 className="w-4 h-4 text-green-400 shrink-0" />
-              ) : liberada ? (
+              ) : estado === "liberada" ? (
                 <Clock className="w-4 h-4 text-primary shrink-0" />
               ) : (
                 <Lock className="w-4 h-4 text-[hsl(var(--dark-muted))] shrink-0" />
@@ -65,11 +60,13 @@ const CronogramaCurso = ({
                   Lição {licao.ordem} — {licao.titulo}
                 </p>
                 <p className="text-[11px] text-[hsl(var(--dark-muted))]">
-                  {concluida
+                  {estado === "concluida"
                     ? "Concluída"
-                    : liberada
+                    : estado === "liberada"
                       ? "Liberada"
-                      : `Libera em ${formatarDataBR(data)}`}
+                      : estado === "aguardando_data"
+                        ? `Libera em ${formatarDataBR(data)} às 6h`
+                        : "Após concluir a anterior"}
                 </p>
               </div>
               <span className="text-[11px] font-semibold text-[hsl(var(--dark-muted))] shrink-0">

@@ -27,6 +27,14 @@ function dataKey(date: Date): string {
   }).format(date);
 }
 
+/** 6h (America/Fortaleza) do dia seguinte ao envio do exercício anterior. */
+function liberacaoProximaLicao(enviadaEm: Date): Date {
+  const fortaleza = new Date(enviadaEm.getTime() - 3 * 3600_000);
+  return new Date(
+    Date.UTC(fortaleza.getUTCFullYear(), fortaleza.getUTCMonth(), fortaleza.getUTCDate() + 1, 9, 0, 0),
+  );
+}
+
 async function sendToSubscription(
   supabase: any,
   sub: { id: string; endpoint: string; p256dh: string; auth: string },
@@ -126,13 +134,6 @@ Deno.serve(async (req) => {
         });
       }
 
-      const { data: config } = await supabase
-        .from("batismo_configuracoes")
-        .select("intervalo_liberacao_horas")
-        .eq("id", 1)
-        .single();
-      const intervaloHoras = Number(config?.intervalo_liberacao_horas ?? 24);
-
       const { data: licoes } = await supabase
         .from("batismo_licoes")
         .select("id, ordem, titulo")
@@ -149,21 +150,28 @@ Deno.serve(async (req) => {
       for (const inscricao of inscricoes ?? []) {
         const { data: tentativas } = await supabase
           .from("batismo_tentativas")
-          .select("licao_id, status")
+          .select("licao_id, status, enviada_em")
           .eq("inscricao_id", inscricao.id)
           .eq("tipo", "exercicio")
           .eq("status", "enviada");
-        const concluidas = new Set((tentativas ?? []).map((t: any) => t.licao_id));
+        const concluidas = new Map(
+          (tentativas ?? []).map((t: any) => [t.licao_id, t.enviada_em]),
+        );
 
         const iniciado = new Date(inscricao.iniciado_em);
         for (const licao of licoes ?? []) {
           if (concluidas.has(licao.id)) continue;
-          // Próxima lição pendente: só lembra se a anterior foi concluída
-          // (ou é a primeira) e a data de liberação é hoje.
-          const liberacao = new Date(
-            iniciado.getTime() + (licao.ordem - 1) * intervaloHoras * 3600_000,
-          );
-          if (dataKey(liberacao) === hoje) {
+          // Próxima lição pendente: a 1ª libera na inscrição; as demais,
+          // às 6h do dia seguinte à conclusão da anterior.
+          let liberacao: Date | null = null;
+          if (licao.ordem <= 1) {
+            liberacao = iniciado;
+          } else {
+            const anterior = (licoes ?? []).find((l: any) => l.ordem === licao.ordem - 1);
+            const enviadaAnterior = anterior ? concluidas.get(anterior.id) : null;
+            if (enviadaAnterior) liberacao = liberacaoProximaLicao(new Date(enviadaAnterior));
+          }
+          if (liberacao && dataKey(liberacao) === hoje) {
             const primeiroNome = String(inscricao.nome || "").split(" ")[0];
             const resultado = await enviarParaUsuarios(
               supabase,

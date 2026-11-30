@@ -128,9 +128,34 @@ export const batismoDb = () => supabase as any;
 // Datas e cronograma (fuso America/Fortaleza)
 // ------------------------------------------------------------
 
-/** Data/hora em que a lição `ordem` libera para quem começou em `iniciadoEm`. */
-export function dataLiberacaoLicao(iniciadoEm: Date, ordem: number, intervaloHoras: number): Date {
-  return new Date(iniciadoEm.getTime() + (ordem - 1) * intervaloHoras * 60 * 60 * 1000);
+/**
+ * Liberação da próxima lição: 6h da manhã (America/Fortaleza, UTC-3)
+ * do dia seguinte ao envio do exercício da lição anterior.
+ */
+export function dataLiberacaoProximaLicao(enviadaEm: Date): Date {
+  const fortaleza = new Date(enviadaEm.getTime() - 3 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(fortaleza.getUTCFullYear(), fortaleza.getUTCMonth(), fortaleza.getUTCDate() + 1, 9, 0, 0),
+  );
+}
+
+/**
+ * Data prevista de liberação da lição: real para a próxima lição
+ * (dia seguinte às 6h após concluir a anterior) e estimativa de
+ * 1 lição por dia para as seguintes.
+ */
+export function dataPrevistaLicao(
+  licao: BatismoLicao,
+  licoes: BatismoLicao[],
+  tentativas: BatismoTentativa[],
+  iniciadoEm: Date,
+): Date {
+  const feita = exercicioDaLicao(tentativas, licao.id);
+  if (feita?.enviada_em) return new Date(feita.enviada_em);
+  if (licao.ordem <= 1) return iniciadoEm;
+  const anterior = licoes.find((l) => l.ordem === licao.ordem - 1);
+  if (!anterior) return iniciadoEm;
+  return dataLiberacaoProximaLicao(dataPrevistaLicao(anterior, licoes, tentativas, iniciadoEm));
 }
 
 export function formatarDataBR(date: Date): string {
@@ -198,19 +223,22 @@ export function exercicioDaLicao(
 
 export type EstadoLicao = "concluida" | "liberada" | "aguardando_data" | "aguardando_anterior";
 
-/** Estado de cada lição para o aluno, considerando ritmo e ordem. */
+/**
+ * Estado de cada lição para o aluno: a lição 1 libera na inscrição;
+ * cada lição seguinte libera às 6h do dia seguinte à conclusão da anterior.
+ */
 export function estadoDaLicao(
   licao: BatismoLicao,
   licoes: BatismoLicao[],
   tentativas: BatismoTentativa[],
-  iniciadoEm: Date,
-  intervaloHoras: number,
   agora: Date = new Date(),
 ): EstadoLicao {
   if (exercicioDaLicao(tentativas, licao.id)) return "concluida";
+  if (licao.ordem <= 1) return "liberada";
   const anterior = licoes.find((l) => l.ordem === licao.ordem - 1);
-  if (anterior && !exercicioDaLicao(tentativas, anterior.id)) return "aguardando_anterior";
-  const liberacao = dataLiberacaoLicao(iniciadoEm, licao.ordem, intervaloHoras);
+  const feitaAnterior = anterior ? exercicioDaLicao(tentativas, anterior.id) : undefined;
+  if (!feitaAnterior?.enviada_em) return "aguardando_anterior";
+  const liberacao = dataLiberacaoProximaLicao(new Date(feitaAnterior.enviada_em));
   if (agora < liberacao) return "aguardando_data";
   return "liberada";
 }

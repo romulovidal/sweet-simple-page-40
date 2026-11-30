@@ -35,13 +35,9 @@ const BatismoHomeCard = () => {
           ? "Aprovado! Aguardando a conversa"
           : "Conversa realizada — aguardando o batismo";
     } else {
-      const iniciadoEm = new Date(inscricao.iniciado_em);
       const proxima =
-        licoes.find(
-          (l) =>
-            estadoDaLicao(l, licoes, tentativas, iniciadoEm, config.intervalo_liberacao_horas) !==
-            "concluida",
-        ) || licoes[licoes.length - 1];
+        licoes.find((l) => estadoDaLicao(l, licoes, tentativas) !== "concluida") ||
+        licoes[licoes.length - 1];
       titulo = "Seu curso de batismo";
       subtitulo = proxima ? `Lição ${proxima.ordem} de ${total} — ${proxima.titulo}` : "Continue seu curso";
     }

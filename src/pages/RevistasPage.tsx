@@ -61,7 +61,19 @@ const RevistasPage = () => {
 
   // Admin: define este estudo como destaque do dia (desmarca os outros).
   const handleSetFeatured = async (estudo: any) => {
-    if (estudo.is_featured) return;
+    if (estudo.is_featured) {
+      // Destaque é opcional: tocar de novo remove e a Biblioteca fica sem banner.
+      // @ts-ignore
+      const { error } = await supabase
+        .from("admin_revistas")
+        .update({ is_featured: false })
+        .eq("id", estudo.id);
+      if (error) { toast.error("Erro ao remover o destaque"); return; }
+      toast.success("Destaque removido — a Biblioteca fica sem estudo em destaque");
+      setSelectedRevista({ ...estudo, is_featured: false });
+      queryClient.invalidateQueries({ queryKey: ["revistas-ativas"] });
+      return;
+    }
     // @ts-ignore
     const { error: clearError } = await supabase
       .from("admin_revistas")
@@ -343,12 +355,11 @@ const RevistasPage = () => {
                 {isAdmin && (
                   <Button
                     variant="outline"
-                    disabled={!!selectedRevista.is_featured}
                     onClick={() => void handleSetFeatured(selectedRevista)}
                     className="h-11 px-5 rounded-xl font-bold text-sm border-amber-400/50 text-amber-600 dark:text-amber-400"
                   >
                     <Star className={`w-4 h-4 mr-2 ${selectedRevista.is_featured ? "fill-current" : ""}`} />
-                    {selectedRevista.is_featured ? "★ Em destaque" : "★ Definir como destaque"}
+                    {selectedRevista.is_featured ? "★ Remover destaque" : "★ Definir como destaque"}
                   </Button>
                 )}
               </div>

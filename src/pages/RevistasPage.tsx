@@ -121,7 +121,7 @@ const RevistasPage = () => {
           </div>
           <div>
             <h1 className="text-2xl font-bold">Biblioteca de Estudos</h1>
-            <p className="text-sm text-dark-muted">Estudos das parábolas de Jesus</p>
+            <p className="text-sm text-dark-muted">Acervo do Ministério Atalaias de Betel</p>
           </div>
         </div>
 

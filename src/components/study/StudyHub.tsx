@@ -33,7 +33,7 @@ const StudyHub = () => {
     {
       id: "revistas" as const,
       label: "Biblioteca de Estudos",
-      sub: "Estudo das parábolas de Jesus",
+      sub: "Acervo do Ministério Atalaias de Betel",
       icon: Library,
       color: "142 70% 45%",
       count: 3,

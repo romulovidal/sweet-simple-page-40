@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Plus, Trash2, Edit2, Save, X, BookOpen, Link as LinkIcon, Image as ImageIcon, FileText, ChevronRight, Calendar, Quote, MessageSquare, Music, ArrowLeft } from "lucide-react";
+import { Plus, Trash2, Edit2, Save, X, BookOpen, Link as LinkIcon, Image as ImageIcon, FileText, ChevronRight, Calendar, Quote, MessageSquare, Music, ArrowLeft, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -19,6 +19,8 @@ interface Revista {
   sort_order: number | null;
   page_start: number | null;
   page_end: number | null;
+  category?: string | null;
+  is_featured?: boolean | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -120,21 +122,43 @@ const AdminRevistas = () => {
       sort_order: editingRevista.sort_order ?? 0,
       page_start: editingRevista.page_start ?? null,
       page_end: editingRevista.page_end ?? null,
+      category: editingRevista.category?.trim() || "Parábolas de Jesus",
+      is_featured: editingRevista.is_featured ?? false,
     };
 
+    let savedId = editingRevista.id;
     if (editingRevista.id) {
       // @ts-ignore
       const { error } = await supabase.from("admin_revistas").update(data).eq("id", editingRevista.id);
-      if (error) toast.error("Erro ao atualizar");
-      else toast.success("Estudo atualizado");
+      if (error) { toast.error("Erro ao atualizar"); return; }
+      toast.success("Estudo atualizado");
     } else {
       // @ts-ignore
-      const { error } = await supabase.from("admin_revistas").insert(data);
-      if (error) toast.error("Erro ao criar");
-      else toast.success("Estudo criado");
+      const { data: inserted, error } = await supabase.from("admin_revistas").insert(data).select("id").single();
+      if (error) { toast.error("Erro ao criar"); return; }
+      savedId = inserted?.id;
+      toast.success("Estudo criado");
+    }
+
+    // Destaque é um só: desmarca os outros estudos.
+    if (data.is_featured && savedId) {
+      // @ts-ignore
+      await supabase.from("admin_revistas").update({ is_featured: false }).eq("is_featured", true).neq("id", savedId);
     }
 
     setEditingRevista(null);
+    fetchRevistas();
+  };
+
+  const setFeatured = async (revista: Revista) => {
+    if (revista.is_featured) return;
+    // @ts-ignore
+    const { error: clearError } = await supabase.from("admin_revistas").update({ is_featured: false }).eq("is_featured", true);
+    if (clearError) { toast.error("Erro ao definir o destaque"); return; }
+    // @ts-ignore
+    const { error } = await supabase.from("admin_revistas").update({ is_featured: true }).eq("id", revista.id);
+    if (error) { toast.error("Erro ao definir o destaque"); return; }
+    toast.success(`"${revista.title}" agora é o estudo em destaque`);
     fetchRevistas();
   };
 
@@ -180,6 +204,35 @@ const AdminRevistas = () => {
               placeholder="Breve descrição do conteúdo do estudo..."
               className="bg-[hsl(var(--dark-bg))] border-none min-h-[100px] rounded-xl"
             />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-[hsl(var(--dark-muted))] uppercase tracking-wider mb-2 block">Categoria</label>
+              <Input
+                value={editingRevista.category || ""}
+                onChange={(e) => setEditingRevista({ ...editingRevista, category: e.target.value })}
+                placeholder="Parábolas de Jesus"
+                list="categorias-estudos"
+                className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
+              />
+              <datalist id="categorias-estudos">
+                {Array.from(new Set(["Parábolas de Jesus", ...revistas.map((r) => r.category?.trim()).filter(Boolean)])).map((categoria) => (
+                  <option key={categoria as string} value={categoria as string} />
+                ))}
+              </datalist>
+            </div>
+            <label className="flex items-center gap-3 cursor-pointer self-end h-12 px-4 rounded-xl bg-[hsl(var(--dark-bg))]">
+              <input
+                type="checkbox"
+                checked={!!editingRevista.is_featured}
+                onChange={(e) => setEditingRevista({ ...editingRevista, is_featured: e.target.checked })}
+                className="w-5 h-5 accent-amber-400"
+              />
+              <span className="text-sm font-bold text-[hsl(var(--dark-text))] flex items-center gap-1.5">
+                <Star className="w-4 h-4 text-amber-500" /> Estudo em destaque
+              </span>
+            </label>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -390,7 +443,7 @@ const AdminRevistas = () => {
           <h2 className="text-xl font-bold text-[hsl(var(--dark-text))]">Biblioteca de Estudos</h2>
           <p className="text-sm text-[hsl(var(--dark-muted))]">Gerencie os estudos publicados</p>
         </div>
-        <Button onClick={() => setEditingRevista({ title: "", is_active: true, sort_order: revistas.length })} className="rounded-xl h-10 px-4">
+        <Button onClick={() => setEditingRevista({ title: "", is_active: true, sort_order: revistas.length, category: "Parábolas de Jesus", is_featured: false })} className="rounded-xl h-10 px-4">
           <Plus className="w-4 h-4 mr-2" /> Novo Estudo
         </Button>
       </div>
@@ -406,7 +459,13 @@ const AdminRevistas = () => {
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="font-bold text-[hsl(var(--dark-text))] truncate">{revista.title}</h3>
+              <h3 className="font-bold text-[hsl(var(--dark-text))] truncate">
+                {revista.is_featured && <Star className="w-4 h-4 inline mr-1 -mt-0.5 text-amber-500 fill-current" />}
+                {revista.title}
+              </h3>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-primary mt-0.5">
+                {revista.category?.trim() || "Parábolas de Jesus"}{revista.is_featured ? " · Em destaque" : ""}
+              </p>
               <p className="text-xs text-[hsl(var(--dark-muted))] line-clamp-2 mt-1">{revista.description || "Sem descrição"}</p>
               <div className="flex items-center gap-3 mt-2">
                 <button onClick={() => setSelectedRevistaId(revista.id)} className="text-[11px] font-bold text-primary flex items-center gap-1 hover:underline">
@@ -415,6 +474,11 @@ const AdminRevistas = () => {
                 <button onClick={() => setEditingRevista(revista)} className="text-[11px] font-bold text-[hsl(var(--dark-muted))] flex items-center gap-1 hover:underline">
                   <Edit2 className="w-3 h-3" /> Editar Info
                 </button>
+                {!revista.is_featured && (
+                  <button onClick={() => setFeatured(revista)} className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 hover:underline">
+                    <Star className="w-3 h-3" /> Definir destaque
+                  </button>
+                )}
                 <button onClick={() => deleteRevista(revista.id)} className="text-[11px] font-bold text-destructive flex items-center gap-1 hover:underline">
                   <Trash2 className="w-3 h-3" /> Excluir
                 </button>

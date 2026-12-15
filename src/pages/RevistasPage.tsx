@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ChevronRight, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music, Share2 } from "lucide-react";
+import { ChevronRight, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music, Share2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import PageHead from "@/components/PageHead";
 import RevistaReader, { PDFJS_LIB_URL, PDFJS_WORKER_URL } from "@/components/RevistaReader";
 import ShareMenu from "@/components/ShareMenu";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 
 const RevistasPage = () => {
   const [selectedRevista, setSelectedRevista] = useState<any>(null);
@@ -20,6 +21,9 @@ const RevistasPage = () => {
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [searchParams] = useSearchParams();
   const deepLinkHandled = useRef(false);
+  const [selectedCategory, setSelectedCategory] = useState("Todas");
+  const { isAdmin } = useIsAdmin();
+  const queryClient = useQueryClient();
 
   // Compartilhar estudo com link curto /e/<slug>, no padrão dos versículos (/v/).
   const handleShareEstudo = async (estudo: any) => {
@@ -41,6 +45,29 @@ const RevistasPage = () => {
       setShareText(text);
       setShowShareMenu(true);
     }
+  };
+
+  // Categoria do estudo (registros antigos podem vir sem categoria).
+  const categoryOf = (estudo: any) => estudo?.category?.trim() || "Parábolas de Jesus";
+
+  // Admin: define este estudo como destaque do dia (desmarca os outros).
+  const handleSetFeatured = async (estudo: any) => {
+    if (estudo.is_featured) return;
+    // @ts-ignore
+    const { error: clearError } = await supabase
+      .from("admin_revistas")
+      .update({ is_featured: false })
+      .eq("is_featured", true);
+    if (clearError) { toast.error("Erro ao definir o destaque"); return; }
+    // @ts-ignore
+    const { error } = await supabase
+      .from("admin_revistas")
+      .update({ is_featured: true })
+      .eq("id", estudo.id);
+    if (error) { toast.error("Erro ao definir o destaque"); return; }
+    toast.success(`"${estudo.title}" agora é o estudo em destaque`);
+    setSelectedRevista({ ...estudo, is_featured: true });
+    queryClient.invalidateQueries({ queryKey: ["revistas-ativas"] });
   };
 
   const { data: revistas, isLoading } = useQuery({
@@ -102,6 +129,16 @@ const RevistasPage = () => {
     if (estudo.pdf_url) setReaderOpen(true);
   }, [revistas, searchParams]);
 
+  const categorias: string[] = [];
+  (revistas || []).forEach((r: any) => {
+    const c = categoryOf(r);
+    if (!categorias.includes(c)) categorias.push(c);
+  });
+  const featured = (revistas || []).find((r: any) => r.is_featured) || (revistas || [])[0] || null;
+  const filteredRevistas = (revistas || []).filter((r: any) =>
+    selectedCategory === "Todas" ? r.id !== featured?.id : categoryOf(r) === selectedCategory
+  );
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -127,8 +164,69 @@ const RevistasPage = () => {
 
         {!selectedRevista ? (
           revistas && revistas.length > 0 ? (
+          <div>
+            {featured && (
+              <div className="relative overflow-hidden rounded-3xl bg-dark-card mb-6 border border-amber-400/30">
+                {featured.image_url && (
+                  <img src={featured.image_url} alt={featured.title} className="absolute inset-0 w-full h-full object-cover opacity-25" />
+                )}
+                <div className="relative p-5 flex gap-4">
+                  {featured.image_url ? (
+                    <img src={featured.image_url} alt={featured.title} className="w-24 h-36 object-cover rounded-xl shadow-lg shrink-0" />
+                  ) : (
+                    <div className="w-24 h-36 bg-primary/10 rounded-xl flex items-center justify-center shrink-0">
+                      <Library className="w-10 h-10 text-primary/40" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <Badge className="bg-amber-400 text-zinc-950 border-none font-bold mb-2">
+                      <Star className="w-3.5 h-3.5 mr-1 fill-current" /> Estudo em destaque
+                    </Badge>
+                    <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">{categoryOf(featured)}</p>
+                    <h2 className="font-bold text-2xl leading-tight mb-1">{featured.title}</h2>
+                    <p className="text-sm text-dark-muted line-clamp-3 mb-4">{featured.description}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        onClick={() => { setSelectedRevista(featured); if (featured.pdf_url) setReaderOpen(true); }}
+                        className="h-10 px-4 rounded-xl bg-amber-400 text-zinc-950 font-bold text-sm hover:bg-amber-300"
+                      >
+                        <BookOpen className="w-4 h-4 mr-2" /> Abrir estudo
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => void handleShareEstudo(featured)}
+                        className="h-10 px-4 rounded-xl font-bold text-sm"
+                      >
+                        <Share2 className="w-4 h-4 mr-2" /> Compartilhar
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 overflow-x-auto pb-2 mb-4 -mx-5 px-5">
+              {["Todas", ...categorias].map((categoria) => (
+                <button
+                  key={categoria}
+                  onClick={() => setSelectedCategory(categoria)}
+                  className={`shrink-0 px-4 py-2 rounded-full text-sm font-bold transition-colors ${
+                    selectedCategory === categoria
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-dark-card text-dark-muted hover:text-foreground"
+                  }`}
+                >
+                  {categoria}
+                </button>
+              ))}
+            </div>
+
+            <h2 className="font-bold text-lg mb-3">
+              {selectedCategory === "Todas" ? "Todos os estudos" : selectedCategory}
+            </h2>
+
           <div className="grid gap-4">
-            {revistas?.map((revista) => (
+            {filteredRevistas.map((revista: any) => (
               <div
                 key={revista.id}
                 onClick={() => setSelectedRevista(revista)}
@@ -142,6 +240,7 @@ const RevistasPage = () => {
                   </div>
                 )}
                 <div className="flex-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-primary mb-0.5">{categoryOf(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
                   <h2 className="font-bold text-lg mb-1">{revista.title}</h2>
                   <p className="text-sm text-dark-muted line-clamp-2 mb-3">{revista.description}</p>
                   <Badge variant="secondary" className="bg-primary/10 text-primary border-none">
@@ -158,6 +257,10 @@ const RevistasPage = () => {
                 <ChevronRight className="w-5 h-5 text-dark-muted group-hover:text-primary transition-colors shrink-0" />
               </div>
             ))}
+            {filteredRevistas.length === 0 && (
+              <p className="text-sm text-dark-muted text-center py-8">Nenhum outro estudo nesta categoria ainda.</p>
+            )}
+          </div>
           </div>
           ) : (
             <div className="flex flex-col items-center text-center py-16 px-6">
@@ -202,6 +305,17 @@ const RevistasPage = () => {
                 >
                   <Share2 className="w-4 h-4 mr-2" /> Compartilhar
                 </Button>
+                {isAdmin && (
+                  <Button
+                    variant="outline"
+                    disabled={!!selectedRevista.is_featured}
+                    onClick={() => void handleSetFeatured(selectedRevista)}
+                    className="h-11 px-5 rounded-xl font-bold text-sm border-amber-400/50 text-amber-600 dark:text-amber-400"
+                  >
+                    <Star className={`w-4 h-4 mr-2 ${selectedRevista.is_featured ? "fill-current" : ""}`} />
+                    {selectedRevista.is_featured ? "★ Em destaque" : "★ Definir como destaque"}
+                  </Button>
+                )}
               </div>
             </div>
 

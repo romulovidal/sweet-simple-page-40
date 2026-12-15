@@ -198,7 +198,7 @@ const RevistasPage = () => {
                       <Button
                         variant="outline"
                         onClick={() => void handleShareEstudo(featured)}
-                        className="h-10 px-4 rounded-xl font-bold text-sm"
+                        className="h-10 px-4 rounded-xl font-bold text-sm bg-zinc-800 text-white border-zinc-400 hover:bg-zinc-700 hover:text-white"
                       >
                         <Share2 className="w-4 h-4 mr-2" /> Compartilhar
                       </Button>
@@ -274,11 +274,11 @@ const RevistasPage = () => {
                 <button
                   aria-label={`Compartilhar ${revista.title}`}
                   onClick={(e) => { e.stopPropagation(); void handleShareEstudo(revista); }}
-                  className="p-2 rounded-full text-dark-muted hover:text-primary hover:bg-primary/10 transition-colors shrink-0"
+                  className="p-2 rounded-full text-zinc-100 hover:text-amber-300 hover:bg-white/10 transition-colors shrink-0"
                 >
                   <Share2 className="w-5 h-5" />
                 </button>
-                <ChevronRight className="w-5 h-5 text-dark-muted group-hover:text-primary transition-colors shrink-0" />
+                <ChevronRight className="w-5 h-5 text-zinc-300 group-hover:text-amber-300 transition-colors shrink-0" />
               </div>
             ))}
             {filteredRevistas.length === 0 && (
@@ -327,7 +327,7 @@ const RevistasPage = () => {
                 <Button
                   variant="outline"
                   onClick={() => void handleShareEstudo(selectedRevista)}
-                  className="h-11 px-5 rounded-xl font-bold text-sm"
+                  className="h-11 px-5 rounded-xl font-bold text-sm bg-zinc-800 text-white border-zinc-400 hover:bg-zinc-700 hover:text-white"
                 >
                   <Share2 className="w-4 h-4 mr-2" /> Compartilhar
                 </Button>

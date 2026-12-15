@@ -33,7 +33,7 @@ const StudyHub = () => {
     {
       id: "revistas" as const,
       label: "Revista de Estudos",
-      sub: "Lições CPAD 4º Trimestre 2025",
+      sub: "Estudo das parábolas de Jesus",
       icon: Library,
       color: "142 70% 45%",
       count: 1,

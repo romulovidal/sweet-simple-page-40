@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import PageHead from "@/components/PageHead";
 import RevistaReader, { PDFJS_LIB_URL, PDFJS_WORKER_URL } from "@/components/RevistaReader";
-import HarpaMiniPlayer from "@/components/HarpaMiniPlayer";
+import EstudoAudioPlayer from "@/components/EstudoAudioPlayer";
 import ShareMenu from "@/components/ShareMenu";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 
@@ -446,7 +446,7 @@ const RevistasPage = () => {
                 )}
                 <div className="flex-1 min-w-0">
                   <h3 className="font-bold text-base text-white leading-tight">Ouvir o estudo</h3>
-                  <HarpaMiniPlayer number={0} title={selectedRevista.title} videoUrl={selectedRevista.youtube_url} searchable={false} channelLabel="Biblioteca de Estudos" />
+                  <EstudoAudioPlayer title={selectedRevista.title} videoUrl={selectedRevista.youtube_url} />
                 </div>
               </div>
             )}

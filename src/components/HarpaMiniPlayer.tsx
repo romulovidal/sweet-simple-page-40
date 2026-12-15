@@ -17,8 +17,6 @@ type Props = {
   onControls?: (controls: { seek: (seconds: number) => void } | null) => void;
   /** Quando false, não busca no YouTube — só toca se houver videoUrl. */
   searchable?: boolean;
-  /** Rótulo exibido sob o título quando há videoUrl (ex.: "Biblioteca de Estudos"). */
-  channelLabel?: string;
 };
 
 type SearchResult = { videoId: string; title: string; channel: string };
@@ -37,7 +35,7 @@ function extractYouTubeId(url: string | null | undefined): string | null {
   }
 }
 
-export default function HarpaMiniPlayer({ number, title, autoPlay, onEnded, videoUrl, onTime, onControls, searchable = true, channelLabel = "Playback selecionado" }: Props) {
+export default function HarpaMiniPlayer({ number, title, autoPlay, onEnded, videoUrl, onTime, onControls, searchable = true }: Props) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
   const [found, setFound] = useState<SearchResult | null>(null);
   const playerRef = useRef<any>(null);
@@ -118,7 +116,7 @@ export default function HarpaMiniPlayer({ number, title, autoPlay, onEnded, vide
     // Admin-curated URL takes precedence over search
     const overrideId = extractYouTubeId(videoUrlRef.current);
     if (overrideId) {
-      const video: SearchResult = { videoId: overrideId, title, channel: channelLabel };
+      const video: SearchResult = { videoId: overrideId, title, channel: "Playback selecionado" };
       foundRef.current = { number: numberRef.current, video };
       setFound(video);
       return video;

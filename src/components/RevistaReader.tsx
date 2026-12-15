@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Loader2, FileText, Pencil, Share2, ImageDown
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
-import HarpaMiniPlayer from "@/components/HarpaMiniPlayer";
+import EstudoAudioPlayer from "@/components/EstudoAudioPlayer";
 
 const PDFJS_VERSION = "4.2.67";
 export const PDFJS_LIB_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.min.mjs`;
@@ -647,9 +647,9 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
           <div className="shrink-0 border-b border-white/10 bg-zinc-900 px-4 py-3 flex items-center gap-3">
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-white leading-tight">Ouvir o estudo</p>
-              <p className="text-xs text-zinc-300 leading-tight">Só o áudio, sem sair da leitura</p>
+              <p className="text-xs text-zinc-300 leading-tight">Ouça sem sair da leitura</p>
             </div>
-            <HarpaMiniPlayer number={0} title={title} videoUrl={youtubeUrl} searchable={false} channelLabel="Biblioteca de Estudos" />
+            <EstudoAudioPlayer title={title} videoUrl={youtubeUrl} />
           </div>
         )}
 

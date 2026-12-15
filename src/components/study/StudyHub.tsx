@@ -36,8 +36,8 @@ const StudyHub = () => {
       sub: "Estudo das parábolas de Jesus",
       icon: Library,
       color: "142 70% 45%",
-      count: 1,
-      countLabel: "revista ativa",
+      count: 2,
+      countLabel: "revistas ativas",
       preview: ["📖"],
       path: "/estudos/revistas"
     },

@@ -158,7 +158,7 @@ const RevistasPage = () => {
           </div>
           <div>
             <h1 className="text-2xl font-bold">Biblioteca de Estudos</h1>
-            <p className="text-sm text-dark-muted">Acervo do Ministério Atalaias de Betel</p>
+            <p className="text-sm text-zinc-300">Acervo do Ministério Atalaias de Betel</p>
           </div>
         </div>
 
@@ -185,9 +185,9 @@ const RevistasPage = () => {
                     <Badge className="bg-amber-400 text-zinc-950 border-none font-bold mb-2">
                       <Star className="w-3.5 h-3.5 mr-1 fill-current" /> Estudo em destaque
                     </Badge>
-                    <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">{categoryOf(featured)}</p>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">{categoryOf(featured)}</p>
                     <h2 className="font-bold text-2xl leading-tight mb-1">{featured.title}</h2>
-                    <p className="text-sm text-dark-muted line-clamp-3 mb-4">{featured.description}</p>
+                    <p className="text-sm text-zinc-100 line-clamp-3 mb-4">{featured.description}</p>
                     <div className="flex flex-wrap gap-2">
                       <Button
                         onClick={() => { setSelectedRevista(featured); if (featured.pdf_url) setReaderOpen(true); }}
@@ -216,7 +216,7 @@ const RevistasPage = () => {
                   className={`shrink-0 px-4 py-2 rounded-full text-sm font-bold transition-colors ${
                     selectedCategory === categoria
                       ? "bg-primary text-primary-foreground"
-                      : "bg-dark-card text-dark-muted hover:text-foreground"
+                      : "bg-dark-card text-zinc-200 hover:text-white"
                   }`}
                 >
                   {categoria}
@@ -243,10 +243,10 @@ const RevistasPage = () => {
                   </div>
                 )}
                 <div className="flex-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-primary mb-0.5">{categoryOf(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-0.5">{categoryOf(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
                   <h2 className="font-bold text-lg mb-1">{revista.title}</h2>
-                  <p className="text-sm text-dark-muted line-clamp-2 mb-3">{revista.description}</p>
-                  <Badge variant="secondary" className="bg-primary/10 text-primary border-none">
+                  <p className="text-sm text-zinc-300 line-clamp-2 mb-3">{revista.description}</p>
+                  <Badge variant="secondary" className="bg-amber-400/15 text-amber-300 border-none">
                     Abrir estudo
                   </Badge>
                 </div>
@@ -291,7 +291,7 @@ const RevistasPage = () => {
 
             <div className="mb-8">
               <h2 className="text-xl font-bold mb-2">{selectedRevista.title}</h2>
-              <p className="text-sm text-dark-muted">{selectedRevista.description}</p>
+              <p className="text-sm text-zinc-300">{selectedRevista.description}</p>
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 {selectedRevista.pdf_url && (
                   <Button

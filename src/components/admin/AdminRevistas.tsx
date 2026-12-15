@@ -20,6 +20,7 @@ interface Revista {
   page_start: number | null;
   page_end: number | null;
   category?: string | null;
+  youtube_url?: string | null;
   is_featured?: boolean | null;
   created_at: string | null;
   updated_at: string | null;
@@ -123,6 +124,7 @@ const AdminRevistas = () => {
       page_start: editingRevista.page_start ?? null,
       page_end: editingRevista.page_end ?? null,
       category: editingRevista.category?.trim() || "Parábolas de Jesus",
+      youtube_url: editingRevista.youtube_url?.trim() || null,
       is_featured: editingRevista.is_featured ?? false,
     };
 
@@ -258,6 +260,18 @@ const AdminRevistas = () => {
                 className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[hsl(var(--dark-muted))] uppercase tracking-wider mb-2 block flex items-center gap-2">
+              <LinkIcon className="w-3 h-3" /> URL do vídeo no YouTube (player "Ouvir o estudo")
+            </label>
+            <Input
+              value={editingRevista.youtube_url || ""}
+              onChange={(e) => setEditingRevista({ ...editingRevista, youtube_url: e.target.value })}
+              placeholder="https://youtu.be/..."
+              className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
+            />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

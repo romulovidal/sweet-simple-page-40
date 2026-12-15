@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type TouchEvent as ReactTouch
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, Loader2, FileText, Pencil, Share2, ImageDown, CornerUpLeft, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, FileText, Pencil, Share2, ImageDown, CornerUpLeft, X, Play, ChevronDown } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -28,11 +28,18 @@ interface RevistaReaderProps {
   revistaId?: string | null;
   pageStart?: number | null;
   pageEnd?: number | null;
+  youtubeUrl?: string | null;
 }
 
 type FlipDir = "next" | "prev" | null;
 
-export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId, pageStart, pageEnd }: RevistaReaderProps) {
+export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId, pageStart, pageEnd, youtubeUrl }: RevistaReaderProps) {
+  const [showPlayer, setShowPlayer] = useState(false);
+  const youtubeId = (() => {
+    if (!youtubeUrl) return null;
+    const m = youtubeUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : null;
+  })();
   const [totalPages, setTotalPages] = useState(0);
   const [pages, setPages] = useState<number[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -634,6 +641,35 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
             {pages.length > 0 ? `Página ${currentPage} de ${totalPages}` : ""}
           </span>
         </div>
+
+        {youtubeId && (
+          <div className="shrink-0 border-b border-white/10 bg-zinc-900">
+            <button
+              onClick={() => setShowPlayer((v) => !v)}
+              className="w-full flex items-center gap-2 px-4 py-3 text-left"
+            >
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-amber-400 text-zinc-950 shrink-0">
+                <Play className="w-4 h-4 fill-current" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold text-white leading-tight">Ouvir o estudo</span>
+                <span className="block text-xs text-zinc-300 leading-tight">Áudio do vídeo no YouTube, sem sair da leitura</span>
+              </span>
+              <ChevronDown className={`w-5 h-5 text-zinc-200 shrink-0 transition-transform ${showPlayer ? "rotate-180" : ""}`} />
+            </button>
+            {showPlayer && (
+              <div className="relative w-full bg-black" style={{ aspectRatio: "16 / 9", maxHeight: "38dvh" }}>
+                <iframe
+                  src={`https://www.youtube.com/embed/${youtubeId}?rel=0&autoplay=1`}
+                  title={`Vídeo — ${title}`}
+                  className="absolute inset-0 w-full h-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <div
           ref={stageRefCb}

@@ -47,6 +47,14 @@ const RevistasPage = () => {
     }
   };
 
+
+  // ID do vídeo do YouTube a partir da URL salva no estudo.
+  const youtubeIdOf = (url?: string | null) => {
+    if (!url) return null;
+    const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : null;
+  };
+
   // Categoria do estudo (registros antigos podem vir sem categoria).
   const categoryOf = (estudo: any) => estudo?.category?.trim() || "Parábolas de Jesus";
 
@@ -345,6 +353,21 @@ const RevistasPage = () => {
               </div>
             </div>
 
+            {youtubeIdOf(selectedRevista.youtube_url) && (
+              <div className="mb-8">
+                <h3 className="font-bold text-base mb-2 text-white">Ouvir o estudo</h3>
+                <div className="relative w-full overflow-hidden rounded-2xl bg-black" style={{ aspectRatio: "16 / 9" }}>
+                  <iframe
+                    src={`https://www.youtube.com/embed/${youtubeIdOf(selectedRevista.youtube_url)}?rel=0`}
+                    title={`Vídeo — ${selectedRevista.title}`}
+                    className="absolute inset-0 w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              </div>
+            )}
+
             <RevistaReader
               open={readerOpen}
               onClose={() => setReaderOpen(false)}
@@ -353,6 +376,7 @@ const RevistasPage = () => {
               revistaId={selectedRevista.id}
               pageStart={selectedRevista.page_start}
               pageEnd={selectedRevista.page_end}
+              youtubeUrl={selectedRevista.youtube_url}
             />
 
             {isLoadingAulas ? (

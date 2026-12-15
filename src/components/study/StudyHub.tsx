@@ -36,7 +36,7 @@ const StudyHub = () => {
       sub: "Acervo do Ministério Atalaias de Betel",
       icon: Library,
       color: "142 70% 45%",
-      count: 5,
+      count: 6,
       countLabel: "estudos",
       preview: ["📖"],
       path: "/estudos/revistas"

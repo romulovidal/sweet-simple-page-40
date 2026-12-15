@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Loader2, FileText, Pencil, Share2, ImageDown
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import HarpaMiniPlayer from "@/components/HarpaMiniPlayer";
 
 const PDFJS_VERSION = "4.2.67";
 export const PDFJS_LIB_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.min.mjs`;
@@ -643,31 +644,12 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
         </div>
 
         {youtubeId && (
-          <div className="shrink-0 border-b border-white/10 bg-zinc-900">
-            <button
-              onClick={() => setShowPlayer((v) => !v)}
-              className="w-full flex items-center gap-2 px-4 py-3 text-left"
-            >
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-amber-400 text-zinc-950 shrink-0">
-                <Play className="w-4 h-4 fill-current" />
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-bold text-white leading-tight">Ouvir o estudo</span>
-                <span className="block text-xs text-zinc-300 leading-tight">Áudio do vídeo no YouTube, sem sair da leitura</span>
-              </span>
-              <ChevronDown className={`w-5 h-5 text-zinc-200 shrink-0 transition-transform ${showPlayer ? "rotate-180" : ""}`} />
-            </button>
-            {showPlayer && (
-              <div className="relative w-full bg-black" style={{ aspectRatio: "16 / 9", maxHeight: "38dvh" }}>
-                <iframe
-                  src={`https://www.youtube.com/embed/${youtubeId}?rel=0&autoplay=1`}
-                  title={`Vídeo — ${title}`}
-                  className="absolute inset-0 w-full h-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            )}
+          <div className="shrink-0 border-b border-white/10 bg-zinc-900 px-4 py-3 flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-white leading-tight">Ouvir o estudo</p>
+              <p className="text-xs text-zinc-300 leading-tight">Só o áudio, sem sair da leitura</p>
+            </div>
+            <HarpaMiniPlayer number={0} title={title} videoUrl={youtubeUrl} searchable={false} />
           </div>
         )}
 

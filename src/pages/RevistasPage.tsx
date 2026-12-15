@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import PageHead from "@/components/PageHead";
 import RevistaReader, { PDFJS_LIB_URL, PDFJS_WORKER_URL } from "@/components/RevistaReader";
+import HarpaMiniPlayer from "@/components/HarpaMiniPlayer";
 import ShareMenu from "@/components/ShareMenu";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 
@@ -354,16 +355,14 @@ const RevistasPage = () => {
             </div>
 
             {youtubeIdOf(selectedRevista.youtube_url) && (
-              <div className="mb-8">
-                <h3 className="font-bold text-base mb-2 text-white">Ouvir o estudo</h3>
-                <div className="relative w-full overflow-hidden rounded-2xl bg-black" style={{ aspectRatio: "16 / 9" }}>
-                  <iframe
-                    src={`https://www.youtube.com/embed/${youtubeIdOf(selectedRevista.youtube_url)}?rel=0`}
-                    title={`Vídeo — ${selectedRevista.title}`}
-                    className="absolute inset-0 w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
+              <div className="mb-8 flex items-center gap-4 bg-dark-card border border-amber-400/25 rounded-3xl p-4">
+                {selectedRevista.image_url && (
+                  <img src={selectedRevista.image_url} alt={selectedRevista.title} className="w-16 h-20 object-cover rounded-xl shrink-0" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-bold text-base text-white leading-tight">Ouvir o estudo</h3>
+                  <p className="text-sm text-zinc-300 mb-3">Só o áudio, no mesmo esquema dos hinos da Harpa</p>
+                  <HarpaMiniPlayer number={0} title={selectedRevista.title} videoUrl={selectedRevista.youtube_url} searchable={false} />
                 </div>
               </div>
             )}

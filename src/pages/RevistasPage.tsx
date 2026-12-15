@@ -61,6 +61,52 @@ const RevistasPage = () => {
   // Subpastas por tema: categoria no formato "Pasta/Subpasta" (ex.: "Parábolas de Jesus/Reino de Deus").
   const categoryLabel = (estudo: any) => categoryOf(estudo).split("/").map((s: string) => s.trim()).join(" · ");
 
+
+  // Pasta virtual "Todas as Parábolas": reúne os estudos das subpastas de tema
+  // numa lista só, na ordem da lista de 38 parábolas (pedido do Rômulo, 15/12/2026).
+  const TODAS_AS_PARABOLAS = "Todas as Parábolas";
+  const ORDEM_PARABOLAS: Record<string, number> = {
+    "O Semeador": 1,
+    "O Trigo e o Joio": 2,
+    "A Semente de Mostarda": 3,
+    "O Fermento": 4,
+    "O Tesouro Escondido": 5,
+    "A Pérola de Grande Valor": 6,
+    "A Rede": 7,
+    "A Ovelha Perdida": 8,
+    "A Moeda Perdida": 9,
+    "O Filho Pródigo": 10,
+    "Os Dois Devedores": 11,
+    "O Amigo à Meia-Noite": 12,
+    "A Viúva Persistente": 13,
+    "O Fariseu e o Publicano": 14,
+    "Os Talentos": 15,
+    "As Dez Minas": 16,
+    "O Servo Fiel e o Servo Mau": 17,
+    "O Rico Insensato": 18,
+    "O Administrador Astuto": 19,
+    "O Bom Samaritano": 20,
+    "O Servo que Não Perdoou": 21,
+    "Os Dois Filhos": 22,
+    "Os Lavradores Maus": 23,
+    "O Banquete de Casamento": 24,
+    "As Ovelhas e os Bodes": 25,
+    "O Rico e Lázaro": 26,
+    "A Figueira Estéril": 27,
+    "Os Dois Construtores": 28,
+    "A Torre e o Rei em Guerra": 29,
+    "A Lâmpada debaixo do Cesto": 30,
+    "O Pano Novo em Roupa Velha": 31,
+    "O Vinho Novo em Odres Velhos": 32,
+    "As Dez Virgens": 33,
+    "Os Servos Vigilantes": 34,
+    "O Porteiro": 35,
+    "A Semente que Cresce Sozinha": 36,
+    "Os Trabalhadores da Vinha": 37,
+    "Os Servos Inúteis": 38
+  };
+  const ordemDaParabola = (estudo: any) => ORDEM_PARABOLAS[estudo?.title?.trim()] ?? 999;
+
   // Admin: define este estudo como destaque do dia (desmarca os outros).
   const handleSetFeatured = async (estudo: any) => {
     if (estudo.is_featured) {
@@ -164,14 +210,21 @@ const RevistasPage = () => {
     : [];
   const mostrandoPastas = !selectedCategory || subpastasDaSelecionada.length > 0;
   const categorias: string[] = !selectedCategory
-    ? Array.from(new Set(todasCategorias.map((c) => c.split("/")[0].trim())))
+    ? [TODAS_AS_PARABOLAS, ...Array.from(new Set(todasCategorias.map((c) => c.split("/")[0].trim())))]
     : subpastasDaSelecionada;
   const estudosDaPastaFn = (pasta: string) =>
-    (revistas || []).filter((r: any) => categoryOf(r) === pasta || categoryOf(r).startsWith(pasta + "/"));
+    pasta === TODAS_AS_PARABOLAS
+      ? (revistas || [])
+          .filter((r: any) => categoryOf(r).startsWith("Parábolas de Jesus"))
+          .slice()
+          .sort((a: any, b: any) => ordemDaParabola(a) - ordemDaParabola(b))
+      : (revistas || []).filter((r: any) => categoryOf(r) === pasta || categoryOf(r).startsWith(pasta + "/"));
   const featured = (revistas || []).find((r: any) => r.is_featured) || null; // destaque é opcional: sem nenhum marcado, sem banner
-  const filteredRevistas = (revistas || []).filter((r: any) =>
-    selectedCategory ? categoryOf(r) === selectedCategory : false
-  );
+  const filteredRevistas = selectedCategory === TODAS_AS_PARABOLAS
+    ? estudosDaPastaFn(TODAS_AS_PARABOLAS)
+    : (revistas || []).filter((r: any) =>
+        selectedCategory ? categoryOf(r) === selectedCategory : false
+      );
 
   if (isLoading) {
     return (
@@ -304,7 +357,7 @@ const RevistasPage = () => {
                 )}
                 <div className="flex-1">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-0.5">{categoryLabel(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
-                  <h2 className="font-bold text-lg mb-1">{revista.title}</h2>
+                  <h2 className="font-bold text-lg mb-1">{selectedCategory === TODAS_AS_PARABOLAS && ordemDaParabola(revista) !== 999 ? `${ordemDaParabola(revista)}. ${revista.title}` : revista.title}</h2>
                   <p className="text-sm text-zinc-300 line-clamp-2 mb-3">{revista.description}</p>
                   <Badge variant="secondary" className="bg-amber-400/15 text-amber-300 border-none">
                     Abrir estudo

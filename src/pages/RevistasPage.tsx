@@ -168,11 +168,14 @@ const RevistasPage = () => {
             {featured && (
               <div className="relative overflow-hidden rounded-3xl bg-dark-card mb-6 border border-amber-400/30">
                 {featured.image_url && (
-                  <img src={featured.image_url} alt={featured.title} className="absolute inset-0 w-full h-full object-cover opacity-25" />
+                  <img src={featured.image_url} alt={featured.title} className="absolute inset-0 w-full h-full object-cover opacity-45" />
+                )}
+                {featured.image_url && (
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/25" />
                 )}
                 <div className="relative p-5 flex gap-4">
                   {featured.image_url ? (
-                    <img src={featured.image_url} alt={featured.title} className="w-24 h-36 object-cover rounded-xl shadow-lg shrink-0" />
+                    <img src={featured.image_url} alt={featured.title} className="w-28 h-40 object-cover rounded-xl shadow-lg shrink-0" />
                   ) : (
                     <div className="w-24 h-36 bg-primary/10 rounded-xl flex items-center justify-center shrink-0">
                       <Library className="w-10 h-10 text-primary/40" />

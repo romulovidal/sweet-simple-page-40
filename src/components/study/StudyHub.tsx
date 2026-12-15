@@ -32,12 +32,12 @@ const StudyHub = () => {
   const modules = [
     {
       id: "revistas" as const,
-      label: "Revista de Estudos",
+      label: "Biblioteca de Estudos",
       sub: "Estudo das parábolas de Jesus",
       icon: Library,
       color: "142 70% 45%",
       count: 3,
-      countLabel: "revistas ativas",
+      countLabel: "estudos",
       preview: ["📖"],
       path: "/estudos/revistas"
     },

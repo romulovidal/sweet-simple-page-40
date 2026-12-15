@@ -36,6 +36,7 @@ import ManualPage from "@/pages/ManualPage";
 import HarpaPage from "@/pages/HarpaPage";
 import CanticosPage from "@/pages/CanticosPage";
 import VerseShareRedirect from "@/pages/VerseShareRedirect";
+import EstudoShareRedirect from "@/pages/EstudoShareRedirect";
 import CultoShareRedirect from "@/pages/CultoShareRedirect";
 import AdminCultoSelectionsPage from "@/pages/AdminCultoSelectionsPage";
 import PrivacyPage from "@/pages/PrivacyPage";
@@ -101,6 +102,7 @@ const AppContent = () => {
             <Route path="/harpa/:number" element={<PageTransition><HarpaPage /></PageTransition>} />
             <Route path="/canticos" element={<PageTransition><CanticosPage /></PageTransition>} />
             <Route path="/v/:slug" element={<VerseShareRedirect />} />
+            <Route path="/e/:slug" element={<EstudoShareRedirect />} />
             <Route path="/c/:slug" element={<CultoShareRedirect />} />
             <Route path="/privacidade" element={<PageTransition><PrivacyPage /></PageTransition>} />
             <Route path="/termos" element={<PageTransition><TermsPage /></PageTransition>} />

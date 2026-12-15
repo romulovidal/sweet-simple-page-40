@@ -1,18 +1,47 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ChevronRight, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music } from "lucide-react";
+import { ChevronRight, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import PageHead from "@/components/PageHead";
 import RevistaReader, { PDFJS_LIB_URL, PDFJS_WORKER_URL } from "@/components/RevistaReader";
+import ShareMenu from "@/components/ShareMenu";
 
 const RevistasPage = () => {
   const [selectedRevista, setSelectedRevista] = useState<any>(null);
   const [selectedAula, setSelectedAula] = useState<any>(null);
   const [readerOpen, setReaderOpen] = useState(false);
+  const [shareText, setShareText] = useState("");
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [searchParams] = useSearchParams();
+  const deepLinkHandled = useRef(false);
+
+  // Compartilhar estudo com link curto /e/<slug>, no padrão dos versículos (/v/).
+  const handleShareEstudo = async (estudo: any) => {
+    const slug = String(estudo.id).slice(0, 6);
+    const url = `https://biblia.atalaias.online/e/${slug}`;
+    const text = `📖 ${estudo.title} — Biblioteca de Estudos${estudo.description ? `\n${estudo.description}` : ""}\n${url}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: estudo.title, text });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Link do estudo copiado para compartilhar");
+    } catch {
+      setShareText(text);
+      setShowShareMenu(true);
+    }
+  };
 
   const { data: revistas, isLoading } = useQuery({
     queryKey: ["revistas-ativas"],
@@ -60,6 +89,19 @@ const RevistasPage = () => {
       .catch(() => {});
   }, [revistas]);
 
+  // Deep-link ?estudo=<id> (vindo do link curto /e/<slug>): abre o estudo
+  // direto no leitor assim que a lista carregar.
+  useEffect(() => {
+    if (deepLinkHandled.current || !revistas || revistas.length === 0) return;
+    const estudoId = searchParams.get("estudo");
+    if (!estudoId) return;
+    const estudo = revistas.find((r: any) => r.id === estudoId);
+    if (!estudo) return;
+    deepLinkHandled.current = true;
+    setSelectedRevista(estudo);
+    if (estudo.pdf_url) setReaderOpen(true);
+  }, [revistas, searchParams]);
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -70,7 +112,7 @@ const RevistasPage = () => {
 
   return (
     <div className="pb-20 min-h-screen">
-      <PageHead title="Revista de Estudos Bíblicos" description="Aprofunde seu conhecimento na Palavra com nossas lições bíblicas." path="/estudos/revistas" />
+      <PageHead title="Biblioteca de Estudos — A Bíblia do Atalaia" description="Estudos completos das parábolas de Jesus: contexto, versículo por versículo e aplicação para hoje." path="/estudos/revistas" />
       
       <div className="px-5 pt-8 max-w-4xl mx-auto">
         <div className="flex items-center gap-3 mb-6">
@@ -78,8 +120,8 @@ const RevistasPage = () => {
             <Library className="w-6 h-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Revistas de Estudo</h1>
-            <p className="text-sm text-dark-muted">Lições bíblicas para o seu crescimento</p>
+            <h1 className="text-2xl font-bold">Biblioteca de Estudos</h1>
+            <p className="text-sm text-dark-muted">Estudos das parábolas de Jesus</p>
           </div>
         </div>
 
@@ -87,10 +129,10 @@ const RevistasPage = () => {
           revistas && revistas.length > 0 ? (
           <div className="grid gap-4">
             {revistas?.map((revista) => (
-              <button
+              <div
                 key={revista.id}
                 onClick={() => setSelectedRevista(revista)}
-                className="flex items-center gap-4 bg-dark-card p-4 rounded-2xl text-left hover:bg-dark-card-hover transition-colors group"
+                className="flex items-center gap-4 bg-dark-card p-4 rounded-2xl text-left hover:bg-dark-card-hover transition-colors group cursor-pointer"
               >
                 {revista.image_url ? (
                   <img src={revista.image_url} alt={revista.title} className="w-20 h-28 object-cover rounded-lg shadow-sm" />
@@ -103,11 +145,18 @@ const RevistasPage = () => {
                   <h2 className="font-bold text-lg mb-1">{revista.title}</h2>
                   <p className="text-sm text-dark-muted line-clamp-2 mb-3">{revista.description}</p>
                   <Badge variant="secondary" className="bg-primary/10 text-primary border-none">
-                    Ver Lições
+                    Abrir estudo
                   </Badge>
                 </div>
-                <ChevronRight className="w-5 h-5 text-dark-muted group-hover:text-primary transition-colors" />
-              </button>
+                <button
+                  aria-label={`Compartilhar ${revista.title}`}
+                  onClick={(e) => { e.stopPropagation(); void handleShareEstudo(revista); }}
+                  className="p-2 rounded-full text-dark-muted hover:text-primary hover:bg-primary/10 transition-colors shrink-0"
+                >
+                  <Share2 className="w-5 h-5" />
+                </button>
+                <ChevronRight className="w-5 h-5 text-dark-muted group-hover:text-primary transition-colors shrink-0" />
+              </div>
             ))}
           </div>
           ) : (
@@ -118,9 +167,9 @@ const RevistasPage = () => {
                   <Library className="w-9 h-9 text-amber-600 dark:text-amber-400" />
                 </div>
               </div>
-              <h2 className="font-scripture text-2xl font-semibold mb-2">Nenhuma revista ainda</h2>
+              <h2 className="font-scripture text-2xl font-semibold mb-2">Nenhum estudo ainda</h2>
               <p className="text-sm text-dark-muted leading-relaxed max-w-xs">
-                As lições da Escola Bíblica aparecem aqui assim que uma revista for publicada. Volte em breve.
+                Os estudos aparecem aqui assim que forem publicados. Volte em breve.
               </p>
             </div>
           )
@@ -131,20 +180,29 @@ const RevistasPage = () => {
               className="mb-6 -ml-2 text-dark-muted hover:text-foreground"
               onClick={() => setSelectedRevista(null)}
             >
-              ← Voltar para Revistas
+              ← Voltar para a Biblioteca
             </Button>
 
             <div className="mb-8">
               <h2 className="text-xl font-bold mb-2">{selectedRevista.title}</h2>
               <p className="text-sm text-dark-muted">{selectedRevista.description}</p>
-              {selectedRevista.pdf_url && (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                {selectedRevista.pdf_url && (
+                  <Button
+                    onClick={() => setReaderOpen(true)}
+                    className="h-11 px-5 rounded-xl bg-amber-400 text-zinc-950 font-bold text-sm hover:bg-amber-300 shadow-[0_8px_24px_-10px_rgba(251,191,36,0.7)]"
+                  >
+                    <BookOpen className="w-4 h-4 mr-2" /> Abrir estudo
+                  </Button>
+                )}
                 <Button
-                  onClick={() => setReaderOpen(true)}
-                  className="mt-4 h-11 px-5 rounded-xl bg-amber-400 text-zinc-950 font-bold text-sm hover:bg-amber-300 shadow-[0_8px_24px_-10px_rgba(251,191,36,0.7)]"
+                  variant="outline"
+                  onClick={() => void handleShareEstudo(selectedRevista)}
+                  className="h-11 px-5 rounded-xl font-bold text-sm"
                 >
-                  <BookOpen className="w-4 h-4 mr-2" /> Abrir lição
+                  <Share2 className="w-4 h-4 mr-2" /> Compartilhar
                 </Button>
-              )}
+              </div>
             </div>
 
             <RevistaReader
@@ -310,13 +368,14 @@ const RevistasPage = () => {
                 <div className="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center mb-4">
                   <BookOpen className="w-6 h-6 text-amber-600 dark:text-amber-400" />
                 </div>
-                <p className="font-semibold mb-1">Nenhuma lição nesta revista ainda</p>
+                <p className="font-semibold mb-1">Nenhuma lição neste estudo ainda</p>
                 <p className="text-sm text-dark-muted">As lições aparecem aqui quando forem publicadas.</p>
               </div>
             )}
           </div>
         )}
       </div>
+      <ShareMenu text={shareText} open={showShareMenu} onClose={() => setShowShareMenu(false)} />
     </div>
   );
 };

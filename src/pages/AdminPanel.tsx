@@ -62,7 +62,7 @@ const ADMIN_SECTIONS = [
     tabs: [
       { id: "posts", label: "Posts", desc: "Feed devocional", icon: FileText },
       { id: "plans", label: "Planos de Leitura", desc: "Trilhas bíblicas", icon: BookOpen },
-      { id: "revistas", label: "Revista de Estudos", desc: "Publicações periódicas", icon: Library },
+      { id: "revistas", label: "Biblioteca de Estudos", desc: "Estudos publicados", icon: Library },
       { id: "verse", label: "Versículo do Dia", desc: "Push diário", icon: BookMarked },
     ],
   },

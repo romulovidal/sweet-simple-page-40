@@ -265,7 +265,7 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
       } catch (e) {
         console.error("Erro ao abrir o PDF", e);
         if (!cancelledRef.current) {
-          setError("Não consegui abrir a revista aqui. Tente de novo ou abra o PDF original.");
+          setError("Não consegui abrir o estudo aqui. Tente de novo ou abra o PDF original.");
           setLoadingDoc(false);
         }
       }
@@ -624,11 +624,11 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent
-        className="max-w-2xl w-[96vw] h-[92dvh] p-0 overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 border border-white/10 select-none"
+        className="w-screen max-w-none h-[100dvh] max-h-none rounded-none border-0 p-0 overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 select-none"
         style={{ touchAction: "none" }}
         onEscapeKeyDown={(e) => { if (menu) { e.preventDefault(); closeMenu(); } }}
       >
-        <div className="flex items-center gap-3 pl-4 pr-12 py-3 border-b border-white/10 shrink-0">
+        <div className="flex items-center gap-3 pl-4 pr-12 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/10 shrink-0">
           <DialogTitle className="flex-1 min-w-0 text-base font-bold truncate text-white">{title}</DialogTitle>
           <span className="text-xs text-zinc-400 shrink-0">
             {pages.length > 0 ? `Página ${currentPage} de ${totalPages}` : ""}
@@ -652,7 +652,7 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
           {loadingDoc ? (
             <div className="flex flex-col items-center gap-3 text-zinc-400">
               <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
-              <p className="text-sm">Carregando a revista…</p>
+              <p className="text-sm">Carregando o estudo…</p>
             </div>
           ) : error ? (
             <div className="flex flex-col items-center gap-3 px-6 text-center">
@@ -787,7 +787,7 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
             </div>
             <div className="flex items-center gap-4 mt-2">
               <button onClick={() => void saveRange(null, null)} disabled={savingRange} className="text-[11px] font-semibold text-zinc-300 hover:text-white disabled:opacity-40">
-                Revista inteira
+                Estudo inteiro
               </button>
               <button onClick={() => setEditingRange(false)} disabled={savingRange} className="text-[11px] font-semibold text-zinc-400 hover:text-white disabled:opacity-40">
                 Cancelar
@@ -797,7 +797,7 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-white/10 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-white/10 shrink-0">
           <Button variant="ghost" onClick={goPrev} disabled={!canPrev || !!flip} className="h-10 px-4 rounded-xl border border-white/20 bg-white/5 text-zinc-100 font-semibold hover:bg-white/10 hover:text-white disabled:opacity-40">
             <ChevronLeft className="w-4 h-4 mr-1" /> Anterior
           </Button>

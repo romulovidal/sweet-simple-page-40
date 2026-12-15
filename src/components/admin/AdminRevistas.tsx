@@ -42,7 +42,7 @@ const AdminRevistas = () => {
     
     if (error) {
       console.error("Error fetching revistas:", error);
-      toast.error("Erro ao carregar revistas");
+      toast.error("Erro ao carregar estudos");
     } else {
       // Cast to any then to Revista[] to bypass complex PostgREST return type issues 
       // when the table is not yet in the generated types.
@@ -126,12 +126,12 @@ const AdminRevistas = () => {
       // @ts-ignore
       const { error } = await supabase.from("admin_revistas").update(data).eq("id", editingRevista.id);
       if (error) toast.error("Erro ao atualizar");
-      else toast.success("Revista atualizada");
+      else toast.success("Estudo atualizado");
     } else {
       // @ts-ignore
       const { error } = await supabase.from("admin_revistas").insert(data);
       if (error) toast.error("Erro ao criar");
-      else toast.success("Revista criada");
+      else toast.success("Estudo criado");
     }
 
     setEditingRevista(null);
@@ -139,12 +139,12 @@ const AdminRevistas = () => {
   };
 
   const deleteRevista = async (id: string) => {
-    if (!confirm("Tem certeza que deseja excluir esta revista?")) return;
+    if (!confirm("Tem certeza que deseja excluir este estudo?")) return;
     // @ts-ignore
     const { error } = await supabase.from("admin_revistas").delete().eq("id", id);
     if (error) toast.error("Erro ao excluir");
     else {
-      toast.success("Revista excluída");
+      toast.success("Estudo excluído");
       fetchRevistas();
     }
   };
@@ -157,17 +157,17 @@ const AdminRevistas = () => {
             <X className="w-5 h-5 text-[hsl(var(--dark-muted))]" />
           </button>
           <h2 className="text-xl font-bold text-[hsl(var(--dark-text))]">
-            {editingRevista.id ? "Editar Revista" : "Nova Revista"}
+            {editingRevista.id ? "Editar Estudo" : "Novo Estudo"}
           </h2>
         </header>
 
         <div className="bg-[hsl(var(--dark-card))] rounded-2xl p-6 space-y-4">
           <div>
-            <label className="text-xs font-bold text-[hsl(var(--dark-muted))] uppercase tracking-wider mb-2 block">Título da Edição</label>
+            <label className="text-xs font-bold text-[hsl(var(--dark-muted))] uppercase tracking-wider mb-2 block">Título do Estudo</label>
             <Input 
               value={editingRevista.title || ""} 
               onChange={(e) => setEditingRevista({ ...editingRevista, title: e.target.value })}
-              placeholder="Ex: Revista 01 - A Fé Cristã"
+              placeholder="Ex: O Rico e Lázaro"
               className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
             />
           </div>
@@ -177,7 +177,7 @@ const AdminRevistas = () => {
             <Textarea 
               value={editingRevista.description || ""} 
               onChange={(e) => setEditingRevista({ ...editingRevista, description: e.target.value })}
-              placeholder="Breve descrição do conteúdo da revista..."
+              placeholder="Breve descrição do conteúdo do estudo..."
               className="bg-[hsl(var(--dark-bg))] border-none min-h-[100px] rounded-xl"
             />
           </div>
@@ -201,7 +201,7 @@ const AdminRevistas = () => {
               <Input 
                 value={editingRevista.pdf_url || ""} 
                 onChange={(e) => setEditingRevista({ ...editingRevista, pdf_url: e.target.value })}
-                placeholder="https://exemplo.com/revista.pdf"
+                placeholder="https://exemplo.com/estudo.pdf"
                 className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
               />
             </div>
@@ -235,11 +235,11 @@ const AdminRevistas = () => {
               />
             </div>
           </div>
-          <p className="text-xs text-[hsl(var(--dark-muted))] -mt-2">O leitor mostra só esse intervalo de páginas. Deixe em branco para mostrar a revista inteira.</p>
+          <p className="text-xs text-[hsl(var(--dark-muted))] -mt-2">O leitor mostra só esse intervalo de páginas. Deixe em branco para mostrar o estudo inteiro.</p>
 
           <div className="pt-4 flex gap-3">
             <Button onClick={saveRevista} className="flex-1 h-12 rounded-xl bg-primary text-primary-foreground font-bold">
-              <Save className="w-4 h-4 mr-2" /> Salvar Revista
+              <Save className="w-4 h-4 mr-2" /> Salvar Estudo
             </Button>
             <Button variant="outline" onClick={() => setEditingRevista(null)} className="h-12 px-6 rounded-xl border-[hsl(var(--dark-card-hover))] text-[hsl(var(--dark-text))]">
               Cancelar
@@ -375,7 +375,7 @@ const AdminRevistas = () => {
           ))}
           {aulas.length === 0 && (
             <div className="text-center py-12 bg-[hsl(var(--dark-card))] rounded-3xl border-2 border-dashed border-[hsl(var(--dark-card-hover))]">
-              <p className="text-[hsl(var(--dark-muted))] font-medium">Nenhuma aula cadastrada nesta revista</p>
+              <p className="text-[hsl(var(--dark-muted))] font-medium">Nenhuma aula cadastrada neste estudo</p>
             </div>
           )}
         </div>
@@ -387,11 +387,11 @@ const AdminRevistas = () => {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold text-[hsl(var(--dark-text))]">Revista de Estudos</h2>
-          <p className="text-sm text-[hsl(var(--dark-muted))]">Gerencie as edições da revista bíblica</p>
+          <h2 className="text-xl font-bold text-[hsl(var(--dark-text))]">Biblioteca de Estudos</h2>
+          <p className="text-sm text-[hsl(var(--dark-muted))]">Gerencie os estudos publicados</p>
         </div>
         <Button onClick={() => setEditingRevista({ title: "", is_active: true, sort_order: revistas.length })} className="rounded-xl h-10 px-4">
-          <Plus className="w-4 h-4 mr-2" /> Nova Edição
+          <Plus className="w-4 h-4 mr-2" /> Novo Estudo
         </Button>
       </div>
 
@@ -425,7 +425,7 @@ const AdminRevistas = () => {
         {!loading && revistas.length === 0 && (
           <div className="text-center py-12 bg-[hsl(var(--dark-card))] rounded-3xl border-2 border-dashed border-[hsl(var(--dark-card-hover))]">
             <BookOpen className="w-12 h-12 text-[hsl(var(--dark-muted))] mx-auto mb-3 opacity-20" />
-            <p className="text-[hsl(var(--dark-muted))] font-medium">Nenhuma revista cadastrada</p>
+            <p className="text-[hsl(var(--dark-muted))] font-medium">Nenhum estudo cadastrado</p>
           </div>
         )}
       </div>

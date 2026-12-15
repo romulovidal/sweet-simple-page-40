@@ -58,6 +58,8 @@ const RevistasPage = () => {
 
   // Categoria do estudo (registros antigos podem vir sem categoria).
   const categoryOf = (estudo: any) => estudo?.category?.trim() || "Parábolas de Jesus";
+  // Subpastas por tema: categoria no formato "Pasta/Subpasta" (ex.: "Parábolas de Jesus/Reino de Deus").
+  const categoryLabel = (estudo: any) => categoryOf(estudo).split("/").map((s: string) => s.trim()).join(" · ");
 
   // Admin: define este estudo como destaque do dia (desmarca os outros).
   const handleSetFeatured = async (estudo: any) => {
@@ -150,11 +152,22 @@ const RevistasPage = () => {
     if (estudo.pdf_url) setReaderOpen(true);
   }, [revistas, searchParams]);
 
-  const categorias: string[] = [];
+  const todasCategorias: string[] = [];
   (revistas || []).forEach((r: any) => {
     const c = categoryOf(r);
-    if (!categorias.includes(c)) categorias.push(c);
+    if (!todasCategorias.includes(c)) todasCategorias.push(c);
   });
+  // Pastas do nível atual: sem seleção = pastas principais; pasta principal com
+  // subpastas (temas) = subpastas dela; senão, lista os estudos da pasta.
+  const subpastasDaSelecionada = selectedCategory && !selectedCategory.includes("/")
+    ? todasCategorias.filter((c) => c.startsWith(selectedCategory + "/"))
+    : [];
+  const mostrandoPastas = !selectedCategory || subpastasDaSelecionada.length > 0;
+  const categorias: string[] = !selectedCategory
+    ? Array.from(new Set(todasCategorias.map((c) => c.split("/")[0].trim())))
+    : subpastasDaSelecionada;
+  const estudosDaPastaFn = (pasta: string) =>
+    (revistas || []).filter((r: any) => categoryOf(r) === pasta || categoryOf(r).startsWith(pasta + "/"));
   const featured = (revistas || []).find((r: any) => r.is_featured) || null; // destaque é opcional: sem nenhum marcado, sem banner
   const filteredRevistas = (revistas || []).filter((r: any) =>
     selectedCategory ? categoryOf(r) === selectedCategory : false
@@ -206,7 +219,7 @@ const RevistasPage = () => {
                     <Badge className="bg-amber-400 text-zinc-950 border-none font-bold mb-2">
                       <Star className="w-3.5 h-3.5 mr-1 fill-current" /> Estudo em destaque
                     </Badge>
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">{categoryOf(featured)}</p>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">{categoryLabel(featured)}</p>
                     <h2 className="font-bold text-2xl leading-tight mb-1">{featured.title}</h2>
                     <p className="text-sm text-zinc-100 line-clamp-3 mb-4">{featured.description}</p>
                     <div className="flex flex-wrap gap-2">
@@ -229,12 +242,17 @@ const RevistasPage = () => {
               </div>
             )}
 
-            {!selectedCategory ? (
+            {mostrandoPastas ? (
               <div>
-                <h2 className="font-bold text-lg mb-3">Categorias</h2>
+                {selectedCategory && (
+                  <button onClick={() => setSelectedCategory(null)} className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3">
+                    <ChevronLeft className="w-4 h-4" /> Categorias
+                  </button>
+                )}
+                <h2 className="font-bold text-lg mb-3">{selectedCategory ? selectedCategory.split("/").pop() : "Categorias"}</h2>
                 <div className="grid grid-cols-2 gap-4">
                   {categorias.map((categoria) => {
-                    const estudosDaPasta = (revistas || []).filter((r: any) => categoryOf(r) === categoria);
+                    const estudosDaPasta = estudosDaPastaFn(categoria);
                     const capa = estudosDaPasta.find((r: any) => r.image_url)?.image_url;
                     return (
                       <button
@@ -248,7 +266,7 @@ const RevistasPage = () => {
                         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/10" />
                         <div className="relative p-4 pt-16">
                           <FolderOpen className="w-7 h-7 text-amber-300 mb-2" />
-                          <p className="font-bold text-white leading-tight">{categoria}</p>
+                          <p className="font-bold text-white leading-tight">{categoria.split("/").pop()}</p>
                           <p className="text-sm text-zinc-200 mt-1">
                             {estudosDaPasta.length} {estudosDaPasta.length === 1 ? "estudo" : "estudos"}
                           </p>
@@ -261,13 +279,13 @@ const RevistasPage = () => {
             ) : (
               <div>
                 <button
-                  onClick={() => setSelectedCategory(null)}
+                  onClick={() => setSelectedCategory(selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : null)}
                   className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3"
                 >
-                  <ChevronLeft className="w-4 h-4" /> Categorias
+                  <ChevronLeft className="w-4 h-4" /> {selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : "Categorias"}
                 </button>
                 <h2 className="font-bold text-lg mb-3 flex items-center gap-2">
-                  <FolderOpen className="w-5 h-5 text-amber-300" /> {selectedCategory}
+                  <FolderOpen className="w-5 h-5 text-amber-300" /> {selectedCategory?.split("/").pop()}
                 </h2>
 
           <div className="grid gap-4">
@@ -285,7 +303,7 @@ const RevistasPage = () => {
                   </div>
                 )}
                 <div className="flex-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-0.5">{categoryOf(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-0.5">{categoryLabel(revista)}{revista.is_featured ? " · ★ Destaque" : ""}</p>
                   <h2 className="font-bold text-lg mb-1">{revista.title}</h2>
                   <p className="text-sm text-zinc-300 line-clamp-2 mb-3">{revista.description}</p>
                   <Badge variant="secondary" className="bg-amber-400/15 text-amber-300 border-none">

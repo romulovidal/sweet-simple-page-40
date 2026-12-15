@@ -214,12 +214,12 @@ const AdminRevistas = () => {
               <Input
                 value={editingRevista.category || ""}
                 onChange={(e) => setEditingRevista({ ...editingRevista, category: e.target.value })}
-                placeholder="Parábolas de Jesus"
+                placeholder="Parábolas de Jesus/Reino de Deus"
                 list="categorias-estudos"
                 className="bg-[hsl(var(--dark-bg))] border-none h-12 rounded-xl"
               />
               <datalist id="categorias-estudos">
-                {Array.from(new Set(["Parábolas de Jesus", ...revistas.map((r) => r.category?.trim()).filter(Boolean)])).map((categoria) => (
+                {Array.from(new Set(["Parábolas de Jesus/Reino de Deus", "Parábolas de Jesus/Misericórdia e os perdidos", "Parábolas de Jesus/Oração e persistência", "Parábolas de Jesus/Administração e prestação de contas", "Parábolas de Jesus/Amor, perdão e obediência", "Parábolas de Jesus/Juízo e resposta", "Parábolas de Jesus/Discipulado e fundamento", "Parábolas de Jesus/Vigilância para a volta de Cristo", "Parábolas de Jesus/Crescimento, trabalho e serviço fiel", ...revistas.map((r) => r.category?.trim()).filter(Boolean)])).map((categoria) => (
                   <option key={categoria as string} value={categoria as string} />
                 ))}
               </datalist>

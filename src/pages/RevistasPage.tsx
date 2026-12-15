@@ -143,7 +143,7 @@ const RevistasPage = () => {
     const c = categoryOf(r);
     if (!categorias.includes(c)) categorias.push(c);
   });
-  const featured = (revistas || []).find((r: any) => r.is_featured) || (revistas || [])[0] || null;
+  const featured = (revistas || []).find((r: any) => r.is_featured) || null; // destaque é opcional: sem nenhum marcado, sem banner
   const filteredRevistas = (revistas || []).filter((r: any) =>
     selectedCategory ? categoryOf(r) === selectedCategory : false
   );

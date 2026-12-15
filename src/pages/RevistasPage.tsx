@@ -446,7 +446,7 @@ const RevistasPage = () => {
                 )}
                 <div className="flex-1 min-w-0">
                   <h3 className="font-bold text-base text-white leading-tight">Ouvir o estudo</h3>
-                  <HarpaMiniPlayer number={0} title={selectedRevista.title} videoUrl={selectedRevista.youtube_url} searchable={false} />
+                  <HarpaMiniPlayer number={0} title={selectedRevista.title} videoUrl={selectedRevista.youtube_url} searchable={false} channelLabel="Biblioteca de Estudos" />
                 </div>
               </div>
             )}

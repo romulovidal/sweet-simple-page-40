@@ -649,7 +649,7 @@ export default function RevistaReader({ open, onClose, pdfUrl, title, revistaId,
               <p className="text-sm font-bold text-white leading-tight">Ouvir o estudo</p>
               <p className="text-xs text-zinc-300 leading-tight">Só o áudio, sem sair da leitura</p>
             </div>
-            <HarpaMiniPlayer number={0} title={title} videoUrl={youtubeUrl} searchable={false} />
+            <HarpaMiniPlayer number={0} title={title} videoUrl={youtubeUrl} searchable={false} channelLabel="Biblioteca de Estudos" />
           </div>
         )}
 

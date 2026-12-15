@@ -205,12 +205,15 @@ const RevistasPage = () => {
   });
   // Pastas do nível atual: sem seleção = pastas principais; pasta principal com
   // subpastas (temas) = subpastas dela; senão, lista os estudos da pasta.
-  const subpastasDaSelecionada = selectedCategory && !selectedCategory.includes("/")
-    ? todasCategorias.filter((c) => c.startsWith(selectedCategory + "/"))
+  const subpastasDaSelecionada = selectedCategory && !selectedCategory.includes("/") && selectedCategory !== TODAS_AS_PARABOLAS
+    ? [
+        ...(selectedCategory === "Parábolas de Jesus" ? [TODAS_AS_PARABOLAS] : []),
+        ...todasCategorias.filter((c) => c.startsWith(selectedCategory + "/")),
+      ]
     : [];
   const mostrandoPastas = !selectedCategory || subpastasDaSelecionada.length > 0;
   const categorias: string[] = !selectedCategory
-    ? [TODAS_AS_PARABOLAS, ...Array.from(new Set(todasCategorias.map((c) => c.split("/")[0].trim())))]
+    ? Array.from(new Set(todasCategorias.map((c) => c.split("/")[0].trim())))
     : subpastasDaSelecionada;
   const estudosDaPastaFn = (pasta: string) =>
     pasta === TODAS_AS_PARABOLAS
@@ -332,10 +335,10 @@ const RevistasPage = () => {
             ) : (
               <div>
                 <button
-                  onClick={() => setSelectedCategory(selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : null)}
+                  onClick={() => setSelectedCategory(selectedCategory === TODAS_AS_PARABOLAS ? "Parábolas de Jesus" : selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : null)}
                   className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3"
                 >
-                  <ChevronLeft className="w-4 h-4" /> {selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : "Categorias"}
+                  <ChevronLeft className="w-4 h-4" /> {selectedCategory === TODAS_AS_PARABOLAS ? "Parábolas de Jesus" : selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : "Categorias"}
                 </button>
                 <h2 className="font-bold text-lg mb-3 flex items-center gap-2">
                   <FolderOpen className="w-5 h-5 text-amber-300" /> {selectedCategory?.split("/").pop()}

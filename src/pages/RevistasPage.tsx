@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { ChevronRight, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music, Share2, Star } from "lucide-react";
+import { ChevronRight, ChevronLeft, FolderOpen, Library, Loader2, BookOpen, Calendar, Quote, MessageSquare, Music, Share2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,7 @@ const RevistasPage = () => {
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [searchParams] = useSearchParams();
   const deepLinkHandled = useRef(false);
-  const [selectedCategory, setSelectedCategory] = useState("Todas");
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const { isAdmin } = useIsAdmin();
   const queryClient = useQueryClient();
 
@@ -136,7 +136,7 @@ const RevistasPage = () => {
   });
   const featured = (revistas || []).find((r: any) => r.is_featured) || (revistas || [])[0] || null;
   const filteredRevistas = (revistas || []).filter((r: any) =>
-    selectedCategory === "Todas" ? r.id !== featured?.id : categoryOf(r) === selectedCategory
+    selectedCategory ? categoryOf(r) === selectedCategory : false
   );
 
   if (isLoading) {
@@ -208,25 +208,46 @@ const RevistasPage = () => {
               </div>
             )}
 
-            <div className="flex gap-2 overflow-x-auto pb-2 mb-4 -mx-5 px-5">
-              {["Todas", ...categorias].map((categoria) => (
+            {!selectedCategory ? (
+              <div>
+                <h2 className="font-bold text-lg mb-3">Categorias</h2>
+                <div className="grid grid-cols-2 gap-4">
+                  {categorias.map((categoria) => {
+                    const estudosDaPasta = (revistas || []).filter((r: any) => categoryOf(r) === categoria);
+                    const capa = estudosDaPasta.find((r: any) => r.image_url)?.image_url;
+                    return (
+                      <button
+                        key={categoria}
+                        onClick={() => setSelectedCategory(categoria)}
+                        className="relative overflow-hidden rounded-3xl bg-dark-card border border-amber-400/25 text-left hover:border-amber-400/50 transition-colors"
+                      >
+                        {capa && (
+                          <img src={capa} alt={categoria} className="absolute inset-0 w-full h-full object-cover opacity-35" />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/10" />
+                        <div className="relative p-4 pt-16">
+                          <FolderOpen className="w-7 h-7 text-amber-300 mb-2" />
+                          <p className="font-bold text-white leading-tight">{categoria}</p>
+                          <p className="text-sm text-zinc-200 mt-1">
+                            {estudosDaPasta.length} {estudosDaPasta.length === 1 ? "estudo" : "estudos"}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div>
                 <button
-                  key={categoria}
-                  onClick={() => setSelectedCategory(categoria)}
-                  className={`shrink-0 px-4 py-2 rounded-full text-sm font-bold transition-colors ${
-                    selectedCategory === categoria
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-dark-card text-zinc-200 hover:text-white"
-                  }`}
+                  onClick={() => setSelectedCategory(null)}
+                  className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3"
                 >
-                  {categoria}
+                  <ChevronLeft className="w-4 h-4" /> Categorias
                 </button>
-              ))}
-            </div>
-
-            <h2 className="font-bold text-lg mb-3">
-              {selectedCategory === "Todas" ? "Todos os estudos" : selectedCategory}
-            </h2>
+                <h2 className="font-bold text-lg mb-3 flex items-center gap-2">
+                  <FolderOpen className="w-5 h-5 text-amber-300" /> {selectedCategory}
+                </h2>
 
           <div className="grid gap-4">
             {filteredRevistas.map((revista: any) => (
@@ -261,9 +282,11 @@ const RevistasPage = () => {
               </div>
             ))}
             {filteredRevistas.length === 0 && (
-              <p className="text-sm text-dark-muted text-center py-8">Nenhum outro estudo nesta categoria ainda.</p>
+              <p className="text-sm text-zinc-300 text-center py-8">Nenhum estudo nesta pasta ainda.</p>
             )}
           </div>
+              </div>
+            )}
           </div>
           ) : (
             <div className="flex flex-col items-center text-center py-16 px-6">

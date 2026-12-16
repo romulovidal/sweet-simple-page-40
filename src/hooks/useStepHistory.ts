@@ -30,6 +30,8 @@ import { useLocation, useNavigate } from "react-router-dom";
  *   que o voltar do sistema.
  * - locationState: state da entrada atual (ex.: flag de deep-link).
  *
+ * Passos no pathname (Harpa/Cânticos) usam parseLocation/toLocation.
+ *
  * Overlays transitórios (menu, diálogo) continuam com useBackHandler,
  * que empilha uma sentinela acima do passo atual: o primeiro voltar
  * fecha o overlay, o próximo anda o passo. Não misturar os dois no
@@ -39,36 +41,55 @@ import { useLocation, useNavigate } from "react-router-dom";
 export interface StepHistoryOptions<Step> {
   parse: (search: URLSearchParams) => Step;
   serialize: (step: Step) => string;
+  /**
+   * Telas cujos passos vivem também no pathname (ex.: /harpa/<número>,
+   * /canticos/<número>) informam parseLocation/toLocation; sem eles, o
+   * passo é só a query string e o pathname fica o atual (Biblioteca,
+   * Bíblia). toLocation devolve search com "?" ou "".
+   */
+  parseLocation?: (loc: { pathname: string; search: URLSearchParams }) => Step;
+  toLocation?: (step: Step) => { pathname: string; search: string };
 }
 
-export function useStepHistory<Step>({ parse, serialize }: StepHistoryOptions<Step>) {
+export function useStepHistory<Step>({
+  parse,
+  serialize,
+  parseLocation,
+  toLocation,
+}: StepHistoryOptions<Step>) {
   const location = useLocation();
   const navigate = useNavigate();
 
   const step = useMemo(
-    () => parse(new URLSearchParams(location.search)),
-    // parse é esperado estável (função pura fora do componente)
+    () =>
+      parseLocation
+        ? parseLocation({
+            pathname: location.pathname,
+            search: new URLSearchParams(location.search),
+          })
+        : parse(new URLSearchParams(location.search)),
+    // parse/parseLocation são esperados estáveis (funções puras fora do componente)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [location.search],
+    [location.pathname, location.search],
   );
 
-  const toSearch = useCallback(
+  const toLoc = useCallback(
     (next: Step) => {
+      if (toLocation) return toLocation(next);
       const qs = serialize(next);
-      return qs ? `?${qs}` : "";
+      return { pathname: location.pathname, search: qs ? `?${qs}` : "" };
     },
-    [serialize],
+    [toLocation, serialize, location.pathname],
   );
 
   const go = useCallback(
     (next: Step, state?: unknown) => {
-      if (serialize(next) === serialize(step)) return;
-      navigate(
-        { pathname: location.pathname, search: toSearch(next) },
-        state !== undefined ? { state } : undefined,
-      );
+      const target = toLoc(next);
+      if (target.pathname + target.search === location.pathname + location.search)
+        return;
+      navigate(target, state !== undefined ? { state } : undefined);
     },
-    [navigate, location.pathname, serialize, step, toSearch],
+    [navigate, location.pathname, location.search, toLoc],
   );
 
   const goChain = useCallback(
@@ -76,20 +97,17 @@ export function useStepHistory<Step>({ parse, serialize }: StepHistoryOptions<St
       // navigate empilha sincronicamente no history; cada passo da cadeia
       // vira uma entrada, mesmo com o React agrupando as renderizações.
       steps.forEach((next) => {
-        navigate({ pathname: location.pathname, search: toSearch(next) });
+        navigate(toLoc(next));
       });
     },
-    [navigate, location.pathname, toSearch],
+    [navigate, toLoc],
   );
 
   const replace = useCallback(
     (next: Step, state?: unknown) => {
-      navigate(
-        { pathname: location.pathname, search: toSearch(next) },
-        { replace: true, state },
-      );
+      navigate(toLoc(next), { replace: true, state });
     },
-    [navigate, location.pathname, toSearch],
+    [navigate, toLoc],
   );
 
   const seed = useCallback(
@@ -97,16 +115,13 @@ export function useStepHistory<Step>({ parse, serialize }: StepHistoryOptions<St
       if (chain.length === 0) return;
       chain.forEach((next, index) => {
         const isLast = index === chain.length - 1;
-        navigate(
-          { pathname: location.pathname, search: toSearch(next) },
-          {
-            replace: index === 0,
-            state: isLast ? { __stepSeeded: true } : undefined,
-          },
-        );
+        navigate(toLoc(next), {
+          replace: index === 0,
+          state: isLast ? { __stepSeeded: true } : undefined,
+        });
       });
     },
-    [navigate, location.pathname, toSearch],
+    [navigate, toLoc],
   );
 
   const back = useCallback(() => {

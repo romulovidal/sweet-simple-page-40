@@ -18,7 +18,17 @@ import {
   Minus,
   Plus,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import { useBackHandler } from "@/hooks/useBackHandler";
+import {
+  parseCanticosStep,
+  canticosStepLocation,
+  seedChainForCanticosStep,
+  canticosListStep,
+  canticoStep,
+  canticosAdminStep,
+  type CanticosStep,
+} from "@/lib/canticosSteps";
 import PageHead from "@/components/PageHead";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -60,18 +70,27 @@ const MAX_FONT = 26;
 const canticoToHino = (c: Cantico): HarpaHino => adaptCantico(c);
 
 export default function CanticosPage() {
-  const navigate = useNavigate();
   const { isAdmin } = useIsAdmin();
-  const [adminView, setAdminView] = useState<null | "canticos" | "ministros">(null);
+  // Navegação por passos com URL (lista filtrada -> cântico / admin):
+  // a URL é a fonte da verdade, avançar empilha e o voltar anda um passo.
+  const { step, go, seed, replace, back, locationState } =
+    useStepHistory<CanticosStep>({
+      parse: () => canticosListStep(),
+      serialize: () => "",
+      parseLocation: parseCanticosStep,
+      toLocation: canticosStepLocation,
+    });
+  const adminView = step.kind === "admin" ? step.view : null;
+  const filters = step.kind === "admin" ? {} : step.filters;
+  const filterCat = filters.categoria ?? "";
+  const filterMinistro = filters.ministro ?? "";
+  const openNumero = step.kind === "cantico" ? step.numero : null;
   const [list, setList] = useState<Cantico[]>([]);
   const [ministros, setMinistros] = useState<Ministro[]>([]);
   const [linksByCantico, setLinksByCantico] = useState<Record<string, string[]>>({});
   const [linksByMinistro, setLinksByMinistro] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [filterCat, setFilterCat] = useState<string>("");
-  const [filterMinistro, setFilterMinistro] = useState<string>("");
-  const [openId, setOpenId] = useState<string | null>(null);
   const [playbackIdx, setPlaybackIdx] = useState<number>(0);
   const [fontSize, setFontSize] = useState<number>(() => {
     const s = typeof window !== "undefined" ? Number(localStorage.getItem(FONT_KEY)) : 0;
@@ -79,6 +98,8 @@ export default function CanticosPage() {
   });
   const [favorites, setFavorites] = useState<string[]>(() => getCanticoFavs());
   const [presenting, setPresenting] = useState<Cantico | null>(null);
+  // Apresentador é overlay: o voltar fecha ele antes de sair do cântico.
+  useBackHandler(!!presenting, () => setPresenting(null));
   const [playTime, setPlayTime] = useState(0);
   const [followCues, setFollowCues] = useState(true);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -92,7 +113,20 @@ export default function CanticosPage() {
     setPlayTime(0);
     setFollowCues(true);
     if (readerRef.current) readerRef.current.scrollTo({ top: 0, behavior: "auto" });
-  }, [openId]);
+  }, [openNumero]);
+
+  // Entrada na tela: deep-link /canticos/<número> (link compartilhado)
+  // ou ?admin= semeia a lista como pai para o primeiro voltar cair nela.
+  const entryHandledRef = useRef(false);
+  useEffect(() => {
+    if (entryHandledRef.current) return;
+    entryHandledRef.current = true;
+    if (locationState?.__stepSeeded) return;
+    if (step.kind === "list") return;
+    seed(seedChainForCanticosStep(step));
+    // Só na entrada; step é o passo inicial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(FONT_KEY, String(fontSize)); } catch {}
@@ -164,7 +198,7 @@ export default function CanticosPage() {
     });
   }, [list, q, filterCat, filterMinistro, linksByMinistro]);
 
-  const open = list.find((c) => c.id === openId) || null;
+  const open = openNumero !== null ? list.find((c) => c.numero === openNumero) || null : null;
   const openMinistros = open ? (linksByCantico[open.id] || []).map((id) => ministros.find((m) => m.id === id)?.nome).filter(Boolean) : [];
 
   const openIdxInFiltered = open ? filtered.findIndex((c) => c.id === open.id) : -1;
@@ -175,7 +209,7 @@ export default function CanticosPage() {
     const next = filtered[openIdxInFiltered + delta];
     if (next) {
       setAutoPlay(false);
-      setOpenId(next.id);
+      replace(canticoStep(next.numero, filters), { __stepSeeded: true });
     }
   };
 
@@ -207,7 +241,7 @@ export default function CanticosPage() {
     const next = filtered[openIdxInFiltered + 1];
     if (next) {
       setAutoPlay(true);
-      setOpenId(next.id);
+      replace(canticoStep(next.numero, filters), { __stepSeeded: true });
     }
   };
   const handleToggleFav = (id: string) => {
@@ -215,7 +249,7 @@ export default function CanticosPage() {
     toast.success(now ? "Adicionado aos favoritos" : "Removido dos favoritos");
   };
   const shareCantico = async (c: Cantico) => {
-    const url = `${window.location.origin}/canticos`;
+    const url = `${window.location.origin}/canticos/${c.numero}`;
     const text = [
       `🎵 Cânticos Atalaia — ${c.numero}. ${c.titulo}`,
       "",
@@ -240,7 +274,7 @@ export default function CanticosPage() {
         <header className="sticky top-0 z-10 bg-[hsl(var(--dark-bg))]/95 backdrop-blur-sm max-w-6xl mx-auto w-full border-b border-[hsl(var(--dark-card-hover))]">
           <div className="px-5 pt-12 pb-4 flex items-center gap-3 lg:px-8 lg:pt-8">
             <button
-              onClick={() => setAdminView(null)}
+              onClick={() => back()}
               className="w-9 h-9 rounded-full bg-[hsl(var(--dark-card))] flex items-center justify-center"
               aria-label="Voltar"
             >
@@ -263,7 +297,7 @@ export default function CanticosPage() {
               ] as const).map(({ id, label, Icon }) => (
                 <button
                   key={id}
-                  onClick={() => setAdminView(id)}
+                  onClick={() => replace(canticosAdminStep(id), { __stepSeeded: true })}
                   className={`flex-1 h-8 px-3 rounded-full font-medium flex items-center justify-center gap-1.5 transition ${
                     adminView === id
                       ? "bg-primary text-primary-foreground"
@@ -290,7 +324,7 @@ export default function CanticosPage() {
       <header className="sticky top-0 z-10 bg-[hsl(var(--dark-bg))]/95 backdrop-blur-sm max-w-6xl mx-auto w-full border-b border-[hsl(var(--dark-card-hover))]">
         <div className="px-5 pt-12 pb-4 flex items-center gap-3 lg:px-8 lg:pt-8">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => back()}
             className="w-9 h-9 rounded-full bg-[hsl(var(--dark-card))] flex items-center justify-center"
             aria-label="Voltar"
           >
@@ -304,7 +338,7 @@ export default function CanticosPage() {
           </div>
           {isAdmin && (
             <button
-              onClick={() => setAdminView("canticos")}
+              onClick={() => go(canticosAdminStep("canticos"), { __stepSeeded: true })}
               className="h-9 px-3 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-semibold flex items-center gap-1.5 shrink-0"
               aria-label="Gerenciar"
             >
@@ -326,7 +360,7 @@ export default function CanticosPage() {
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <select
               value={filterCat}
-              onChange={(e) => setFilterCat(e.target.value)}
+              onChange={(e) => replace(canticosListStep({ categoria: e.target.value, ministro: filterMinistro }), { __stepSeeded: true })}
               className="h-9 px-3 rounded-full bg-[hsl(var(--dark-card))] border border-[hsl(var(--dark-card-hover))] text-xs shrink-0"
             >
               <option value="">Todas categorias</option>
@@ -334,7 +368,7 @@ export default function CanticosPage() {
             </select>
             <select
               value={filterMinistro}
-              onChange={(e) => setFilterMinistro(e.target.value)}
+              onChange={(e) => replace(canticosListStep({ categoria: filterCat, ministro: e.target.value }), { __stepSeeded: true })}
               className="h-9 px-3 rounded-full bg-[hsl(var(--dark-card))] border border-[hsl(var(--dark-card-hover))] text-xs shrink-0"
             >
               <option value="">Todos ministros</option>
@@ -356,7 +390,7 @@ export default function CanticosPage() {
           {filtered.map((c, i) => (
             <li key={c.id} className="animate-rise-soft" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
               <button
-                onClick={() => setOpenId(c.id)}
+                onClick={() => go(canticoStep(c.numero, filters), { __stepSeeded: true })}
                 className="w-full flex items-center gap-3 p-3 rounded-2xl bg-[hsl(var(--dark-card))] border border-[hsl(var(--dark-card-hover))] text-left hover:bg-[hsl(var(--dark-card-hover))] transition hover:-translate-y-0.5"
               >
                 <div className="w-11 h-11 rounded-full bg-amber-600/10 text-amber-700 dark:bg-amber-400/10 dark:text-amber-400 flex items-center justify-center font-bold text-sm shrink-0">
@@ -386,7 +420,7 @@ export default function CanticosPage() {
           <header className="sticky top-0 z-10 bg-[hsl(var(--dark-bg))]/95 backdrop-blur border-b border-[hsl(var(--dark-card))]">
             <div className="flex items-center gap-3 px-4 py-3 max-w-3xl mx-auto">
               <button
-                onClick={() => setOpenId(null)}
+                onClick={() => back()}
                 className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[hsl(var(--dark-card))] active:scale-95 transition"
                 aria-label="Fechar"
               >

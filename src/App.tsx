@@ -61,6 +61,12 @@ const AppContent = () => {
   const isAdminSurface = location.pathname.startsWith("/admin") || location.pathname.startsWith("/atis");
   const isLanding = location.pathname === "/app" || location.pathname === "/manual";
   const resetKey = (location.state as any)?.reset || 0;
+  const routesKey =
+    (location.pathname.startsWith("/harpa")
+      ? "/harpa"
+      : location.pathname.startsWith("/canticos")
+        ? "/canticos"
+        : location.pathname) + resetKey;
   const isMobile = useIsMobile();
   const showChrome = !isAdminSurface && !isLanding;
   const showSidebar = showChrome && isMobile === false;
@@ -89,7 +95,7 @@ const AppContent = () => {
       <div className={isAdminSurface || isLanding ? "" : "max-w-6xl mx-auto relative lg:px-8"}>
         <ScrollToTop />
         <AnimatePresence mode="wait">
-          <Routes location={location} key={location.pathname + resetKey}>
+          <Routes location={location} key={routesKey}>
             <Route path="/setup-status" element={<RootRoute />} />
             <Route path="/" element={<PageTransition><HomePage /></PageTransition>} />
             <Route path="/biblia" element={<PageTransition><BiblePage /></PageTransition>} />
@@ -101,6 +107,7 @@ const AppContent = () => {
             <Route path="/harpa/culto/:cultoId" element={<PageTransition><HarpaPage /></PageTransition>} />
             <Route path="/harpa/:number" element={<PageTransition><HarpaPage /></PageTransition>} />
             <Route path="/canticos" element={<PageTransition><CanticosPage /></PageTransition>} />
+            <Route path="/canticos/:numero" element={<PageTransition><CanticosPage /></PageTransition>} />
             <Route path="/v/:slug" element={<VerseShareRedirect />} />
             <Route path="/e/:slug" element={<EstudoShareRedirect />} />
             <Route path="/c/:slug" element={<CultoShareRedirect />} />

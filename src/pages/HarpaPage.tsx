@@ -21,7 +21,7 @@ import {
   Pencil,
   Settings,
 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import PageHead from "@/components/PageHead";
 import harpaIcon from "@/assets/harpa-atalaia-icon.png";
 import { loadHarpa, type HarpaHino } from "@/data/harpa";
@@ -44,6 +44,21 @@ import {
 import { HARPA_THEMES, buildIndex, hymnsByTheme } from "@/lib/harpaThemes";
 import { createShortCultoLink } from "@/lib/cultoShare";
 import { buildHarpaSlides, slideIndexAt } from "@/lib/harpaSlides";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import { useBackHandler } from "@/hooks/useBackHandler";
+import {
+  parseHarpaStep,
+  harpaStepLocation,
+  seedChainForHarpaStep,
+  harpaListStep,
+  harpaThemeStep,
+  harpaCultoStep,
+  harpaHymnStep,
+  harpaTabOf,
+  type HarpaParent,
+  type HarpaStep,
+  type HarpaTab,
+} from "@/lib/harpaSteps";
 import {
   canticoToHino,
   displayNumber as refDisplayNumber,
@@ -58,7 +73,7 @@ const FONT_KEY = "harpa:font-size";
 const MIN_FONT = 14;
 const MAX_FONT = 26;
 
-type TabKey = "todos" | "cultos" | "favoritos" | "historico" | "temas";
+type TabKey = HarpaTab;
 
 type CultoItem = {
   hino_number: number;
@@ -86,15 +101,42 @@ const fmtCultoDate = (iso: string) => {
 
 const HarpaPage = () => {
   const navigate = useNavigate();
-  const { number: routeNumber, cultoId: routeCultoId } = useParams();
+  // Navegação por passos com URL (aba -> tema/culto -> hino): a URL é a
+  // fonte da verdade, avançar empilha e o voltar anda um passo só.
+  const { step, go, seed, replace, back, locationState } =
+    useStepHistory<HarpaStep>({
+      parse: () => harpaListStep(),
+      serialize: () => "",
+      parseLocation: parseHarpaStep,
+      toLocation: harpaStepLocation,
+    });
+  const tab: TabKey = harpaTabOf(step);
+  const activeTheme =
+    step.kind === "theme"
+      ? step.theme
+      : step.kind === "hymn" && step.parent.kind === "theme"
+        ? step.parent.theme
+        : null;
+  const activeCultoId =
+    step.kind === "culto"
+      ? step.cultoId
+      : step.kind === "hymn" && step.parent.kind === "culto"
+        ? step.parent.cultoId
+        : null;
+  const selectedNumber = step.kind === "hymn" ? step.number : null;
+  const hymnParent: HarpaParent =
+    step.kind === "hymn"
+      ? step.parent
+      : step.kind === "theme"
+        ? { kind: "theme", theme: step.theme }
+        : step.kind === "culto"
+          ? { kind: "culto", cultoId: step.cultoId }
+          : { kind: "tab", tab: step.tab };
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<HarpaHino | null>(null);
   const [autoPlayNext, setAutoPlayNext] = useState(false);
   const [presenting, setPresenting] = useState<HarpaHino | null>(null);
-  const [tab, setTab] = useState<TabKey>("todos");
   const [favorites, setFavorites] = useState<number[]>(() => getFavorites());
   const [history, setHistory] = useState<HarpaHistoryEntry[]>(() => getHistory());
-  const [activeTheme, setActiveTheme] = useState<string | null>(null);
   const [cultoSelections, setCultoSelections] = useState<CultoSelection[]>([]);
   const [activeCulto, setActiveCulto] = useState<CultoSelection | null>(null);
   const [canticos, setCanticos] = useState<CanticoLite[]>([]);
@@ -105,22 +147,24 @@ const HarpaPage = () => {
   const readerRef = useRef<HTMLDivElement | null>(null);
   const stropheRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
+  // Entrada na tela: deep-link/recarregar num passo fundo (hino, culto,
+  // tema, aba) semeia os pais para o primeiro voltar cair no pai certo.
+  // Quem navegou por dentro já carrega __stepSeeded e não semeia de novo.
+  const entryHandledRef = useRef(false);
   useEffect(() => {
-    if (selected && readerRef.current) {
-      readerRef.current.scrollTo({ top: 0, behavior: "auto" });
-    }
-    if (selected && !isCanticoRef(selected.number)) pushHistory(selected.number);
-    const basePath = activeCulto ? `/harpa/culto/${activeCulto.id}` : "/harpa";
-    if (selected) {
-      const target = activeCulto ? basePath : `/harpa/${selected.number}`;
-      if (window.location.pathname !== target) {
-        window.history.replaceState(null, "", target);
-      }
-    } else if (window.location.pathname !== basePath) {
-      window.history.replaceState(null, "", basePath);
-    }
+    if (entryHandledRef.current) return;
+    entryHandledRef.current = true;
+    if (locationState?.__stepSeeded) return;
+    if (step.kind === "list" && step.tab === "todos") return;
+    seed(seedChainForHarpaStep(step));
+    // Só na entrada; step é o passo inicial.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, activeCulto]);
+  }, []);
+
+  // Apresentador e editor são overlays: o voltar fecha eles antes de
+  // sair do hino/tela.
+  useBackHandler(!!presenting, () => setPresenting(null));
+  useBackHandler(!!editing, () => setEditing(null));
 
   useEffect(() => {
     const onFav = () => setFavorites(getFavorites());
@@ -146,20 +190,6 @@ const HarpaPage = () => {
       localStorage.setItem(FONT_KEY, String(fontSize));
     } catch {}
   }, [fontSize]);
-
-  // Abrir hino automaticamente a partir da URL /harpa/:number
-  useEffect(() => {
-    if (!routeNumber || hinos.length === 0) return;
-    const n = Number(routeNumber);
-    if (!Number.isFinite(n)) return;
-    if (selected?.number === n) return;
-    const found = hinos.find((h) => h.number === n);
-    if (found) {
-      setAutoPlayNext(false);
-      setSelected(found);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeNumber, hinos]);
 
   useEffect(() => {
     let alive = true;
@@ -202,6 +232,30 @@ const HarpaPage = () => {
     return m;
   }, [allItems]);
   const resolveItem = (n: number | undefined) => (n === undefined ? undefined : itemMap.get(n));
+
+  // Hino aberto derivado do passo da URL (null enquanto o hinário carrega).
+  const selected: HarpaHino | null =
+    selectedNumber !== null ? (resolveItem(selectedNumber) ?? null) : null;
+
+  // Abrir hino empilha um passo; trocar de hino dentro do leitor
+  // (anterior/próximo/auto-avanço) substitui o passo, para o voltar
+  // cair na lista/culto/tema de onde ele entrou.
+  const openHymn = (h: HarpaHino) => {
+    setAutoPlayNext(false);
+    go(harpaHymnStep(h.number, hymnParent), { __stepSeeded: true });
+  };
+  const swapHymn = (h: HarpaHino, autoPlay: boolean) => {
+    setAutoPlayNext(autoPlay);
+    replace(harpaHymnStep(h.number, hymnParent), { __stepSeeded: true });
+  };
+
+  useEffect(() => {
+    if (selected && readerRef.current) {
+      readerRef.current.scrollTo({ top: 0, behavior: "auto" });
+    }
+    if (selected && !isCanticoRef(selected.number)) pushHistory(selected.number);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.number]);
 
   // Índice de busca por trecho: hino/cântico + linha normalizada concatenada
   const searchIndex = useMemo(
@@ -282,35 +336,35 @@ const HarpaPage = () => {
     }
   };
 
-  // Abrir seleção de culto automaticamente a partir da URL /harpa/culto/:id
+  // Resolve o objeto do culto do passo atual (URL /harpa/culto/:id ou
+  // hino dentro do culto), da lista já carregada ou buscando pelo id.
   useEffect(() => {
-    if (!routeCultoId || activeCulto?.id === routeCultoId) return;
+    if (!activeCultoId) {
+      setActiveCulto(null);
+      return;
+    }
+    if (activeCulto?.id === activeCultoId) return;
+    const local = cultoSelections.find((c) => c.id === activeCultoId);
+    if (local) {
+      setActiveCulto(local);
+      return;
+    }
     let alive = true;
     (async () => {
-      const local = cultoSelections.find((c) => c.id === routeCultoId);
-      if (local) {
-        setTab("cultos");
-        setActiveCulto(local);
-        return;
-      }
       const { data } = await (supabase as any)
         .from("culto_selections")
         .select("id,title,culto_date,items,is_active")
-        .eq("id", routeCultoId)
+        .eq("id", activeCultoId)
         .maybeSingle();
       if (!alive) return;
-      if (data) {
-        setTab("cultos");
-        setActiveCulto(data as CultoSelection);
-      } else {
-        toast.error("Seleção de culto não encontrada");
-      }
+      if (data) setActiveCulto(data as CultoSelection);
+      else toast.error("Seleção de culto não encontrada");
     })();
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeCultoId, cultoSelections]);
+  }, [activeCultoId, cultoSelections]);
 
   const baseList = useMemo<HarpaHino[]>(() => {
     if (tab === "favoritos") {
@@ -372,10 +426,7 @@ const HarpaPage = () => {
         const nextNum = activeSequence[idx + delta];
         if (nextNum) {
           const next = resolveItem(nextNum);
-          if (next) {
-            setAutoPlayNext(false);
-            setSelected(next);
-          }
+          if (next) swapHymn(next, false);
         }
         // Always return when inside a culto — never fall through to the
         // global hymn list, otherwise navigation escapes the curated set.
@@ -384,10 +435,7 @@ const HarpaPage = () => {
     }
     const idx = hinos.findIndex((h) => h.number === selected.number);
     const next = hinos[idx + delta];
-    if (next) {
-      setAutoPlayNext(false);
-      setSelected(next);
-    }
+    if (next) swapHymn(next, false);
   };
 
   // For the currently-open hymn, resolve the admin YouTube URL if in a culto
@@ -455,7 +503,7 @@ const HarpaPage = () => {
   const shareHymn = async (h: HarpaHino) => {
     const isCantico = h.kind === "cantico";
     const url = isCantico
-      ? `${window.location.origin}/canticos`
+      ? `${window.location.origin}/canticos/${refDisplayNumber(h.number)}`
       : `${window.location.origin}/harpa/${h.number}`;
     const text = [
       `🎵 ${isCantico ? "Cânticos Atalaia" : "Harpa Cristã Atalaia"} — ${refDisplayNumber(h.number)}. ${h.title}`,
@@ -494,7 +542,7 @@ const HarpaPage = () => {
       <header className="sticky top-0 z-10 bg-dark-bg/95 backdrop-blur-sm max-w-6xl mx-auto w-full border-b border-[hsl(var(--dark-card-hover))]">
         <div className="px-5 pt-12 pb-4 flex items-center gap-3 lg:px-8 lg:pt-8">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => back()}
             className="w-9 h-9 rounded-full bg-dark-card flex items-center justify-center"
             aria-label="Voltar"
           >
@@ -509,7 +557,7 @@ const HarpaPage = () => {
           <div className="flex items-center gap-2 shrink-0">
             {isAdmin && (
               <button
-                onClick={() => setTab("cultos")}
+                onClick={() => { setQuery(""); go(harpaListStep("cultos"), { __stepSeeded: true }); }}
                 className="h-9 px-3 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-semibold flex items-center gap-1.5 transition hover:bg-primary/20"
                 aria-label="Gerenciar Cultos"
                 title="Seleção de Hinos do Culto"
@@ -544,10 +592,8 @@ const HarpaPage = () => {
                 <button
                   key={id}
                   onClick={() => {
-                    setTab(id);
-                    setActiveTheme(null);
-                    setActiveCulto(null);
                     setQuery("");
+                    go(harpaListStep(id), { __stepSeeded: true });
                   }}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full transition font-medium ${
                     tab === id
@@ -584,14 +630,14 @@ const HarpaPage = () => {
             <div className="flex items-center justify-between mt-1.5 px-1">
               {activeTheme ? (
                 <button
-                  onClick={() => setActiveTheme(null)}
+                  onClick={() => back()}
                   className="text-[11px] text-primary flex items-center gap-1"
                 >
                   <ChevronLeft className="w-3 h-3" /> Voltar aos temas
                 </button>
               ) : activeCulto ? (
                 <button
-                  onClick={() => setActiveCulto(null)}
+                  onClick={() => back()}
                   className="text-[11px] text-primary flex items-center gap-1"
                 >
                   <ChevronLeft className="w-3 h-3" /> Voltar aos cultos
@@ -692,7 +738,7 @@ const HarpaPage = () => {
                   <li key={c.id}>
                     <div className="flex items-center gap-1 rounded-xl bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] border border-transparent hover:border-primary/30 transition pr-2">
                       <button
-                        onClick={() => setActiveCulto(c)}
+                        onClick={() => go(harpaCultoStep(c.id), { __stepSeeded: true })}
                         className="flex-1 min-w-0 text-left p-4 flex items-center gap-3 active:scale-[0.99] transition"
                       >
                         <span className="w-11 h-11 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
@@ -728,7 +774,7 @@ const HarpaPage = () => {
               return (
                 <li key={t.id}>
                   <button
-                    onClick={() => setActiveTheme(t.id)}
+                    onClick={() => go(harpaThemeStep(t.id), { __stepSeeded: true })}
                     className="w-full text-left p-4 rounded-xl bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] border border-transparent hover:border-primary/20 active:scale-[0.99] transition"
                   >
                     <div className="text-2xl mb-1">{t.emoji}</div>
@@ -761,7 +807,7 @@ const HarpaPage = () => {
             {results.map(({ hino: h, match }, i) => (
               <li key={h.number} className="animate-rise-soft" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
                 <button
-                  onClick={() => { setAutoPlayNext(false); setSelected(h); }}
+                  onClick={() => openHymn(h)}
                   className="w-full text-left flex items-center gap-3 p-3 rounded-xl bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] border border-transparent hover:border-primary/20 active:scale-[0.99] transition hover:-translate-y-0.5"
                 >
                   <span className="w-11 h-11 flex-shrink-0 rounded-lg bg-amber-600/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-400 font-bold flex items-center justify-center text-sm">
@@ -808,7 +854,7 @@ const HarpaPage = () => {
           <header className="sticky top-0 z-10 bg-[hsl(var(--dark-bg))]/95 backdrop-blur border-b border-[hsl(var(--dark-card))]">
             <div className="flex items-center gap-1.5 px-3 py-3 max-w-3xl mx-auto">
               <button
-                onClick={() => { setAutoPlayNext(false); setSelected(null); }}
+                onClick={() => { setAutoPlayNext(false); back(); }}
                 className="w-9 h-9 shrink-0 flex items-center justify-center rounded-full hover:bg-[hsl(var(--dark-card))] active:scale-95 transition"
                 aria-label="Fechar"
               >
@@ -922,8 +968,7 @@ const HarpaPage = () => {
                     if (nextNum) {
                       const next = resolveItem(nextNum);
                       if (next) {
-                        setAutoPlayNext(true);
-                        setSelected(next);
+                        swapHymn(next, true);
                         return;
                       }
                     }
@@ -931,10 +976,7 @@ const HarpaPage = () => {
                   }
                   const idx = hinos.findIndex((h) => h.number === selected.number);
                   const next = hinos[idx + 1];
-                  if (next) {
-                    setAutoPlayNext(true);
-                    setSelected(next);
-                  }
+                  if (next) swapHymn(next, true);
                 }}
               />
             </div>
@@ -1053,7 +1095,6 @@ const HarpaPage = () => {
           onClose={() => setEditing(null)}
           onSaved={(updated) => {
             setHinos((list) => list.map((h) => (h.number === updated.number ? updated : h)));
-            setSelected((cur) => (cur && cur.number === updated.number ? updated : cur));
             setEditing(null);
           }}
         />

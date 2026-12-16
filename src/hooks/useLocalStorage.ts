@@ -74,6 +74,9 @@ export interface ReadingProgress {
   bookAbbrev: string;
   bookName: string;
   chapter: number;
+  /** Último versículo lido no capítulo (opcional: dados salvos
+   *  antes do modelo livro->capítulo->versículo não têm o campo). */
+  verse?: number;
   lastRead: string;
 }
 

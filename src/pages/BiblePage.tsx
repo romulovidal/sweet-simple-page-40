@@ -41,7 +41,8 @@ import { useStepHistory } from "@/hooks/useStepHistory";
 import {
   booksStep,
   chaptersStep,
-  chapterStep,
+  versesStep,
+  readingStep,
   parseBibliaStep,
   parseVersesParam,
   seedChainForBibliaStep,
@@ -76,12 +77,12 @@ const initialBibliaStep = (): BibliaStep => {
   if (step.kind === "books") return step;
   const book = findBibleBookByAbbrev(step.book);
   if (!book) return booksStep();
-  if (step.kind === "chapter" && step.chapter > book.chapters) {
+  if (step.kind !== "chapters" && step.chapter > book.chapters) {
     return chaptersStep(book.apiAbbrev);
   }
-  return step.kind === "chapters"
-    ? chaptersStep(book.apiAbbrev)
-    : chapterStep(book.apiAbbrev, step.chapter, step.verse, step.verses);
+  if (step.kind === "chapters") return chaptersStep(book.apiAbbrev);
+  if (step.kind === "verses") return versesStep(book.apiAbbrev, step.chapter);
+  return readingStep(book.apiAbbrev, step.chapter, step.verse, step.verses);
 };
 
 const BiblePage = () => {
@@ -97,10 +98,11 @@ const BiblePage = () => {
     return () => document.body.classList.remove("reading-mode");
   }, [readingMode]);
   const { fontSize, increase: incFont, decrease: decFont, canIncrease: canIncFont, canDecrease: canDecFont } = useFontSize();
-  // Navegação por passos com URL (livros -> capítulos -> leitura), no
+  // Navegação por passos com URL (livros -> capítulos -> versículos
+  // -> leitura), no
   // mesmo padrão da Biblioteca de Estudos: a URL é a fonte da verdade,
   // avançar empilha e o voltar anda exatamente um passo.
-  const { step, go, seed, replace, back, locationState } = useStepHistory({
+  const { step, go, goChain, seed, replace, back, locationState } = useStepHistory({
     parse: parseBibliaStep,
     serialize: serializeBibliaStep,
   });
@@ -110,13 +112,15 @@ const BiblePage = () => {
   const [testament, setTestament] = useState<"VT" | "NT">(initialBook?.testament ?? "VT");
   const [selectedBook, setSelectedBook] = useState<BibleBook | null>(initialBook);
   const [selectedChapter, setSelectedChapter] = useState<number | null>(
-    initialStep.kind === "chapter" ? initialStep.chapter : null,
+    initialStep.kind === "verses" || initialStep.kind === "reading"
+      ? initialStep.chapter
+      : null,
   );
   const [highlightedVerse, setHighlightedVerse] = useState<number | null>(
-    initialStep.kind === "chapter" ? initialStep.verse ?? null : null,
+    initialStep.kind === "reading" ? initialStep.verse : null,
   );
   const [highlightedVerses, setHighlightedVerses] = useState<Set<number>>(
-    initialStep.kind === "chapter" ? parseVersesParam(initialStep.verses) : new Set(),
+    initialStep.kind === "reading" ? parseVersesParam(initialStep.verses) : new Set(),
   );
   const [search, setSearch] = useState("");
   // Enhanced search state
@@ -177,7 +181,7 @@ const BiblePage = () => {
       replace(booksStep());
       return;
     }
-    if (step.kind === "chapter" && step.chapter > book.chapters) {
+    if (step.kind !== "chapters" && step.chapter > book.chapters) {
       replace(chaptersStep(book.apiAbbrev));
       return;
     }
@@ -195,12 +199,18 @@ const BiblePage = () => {
       return;
     }
 
+    // Versículos do capítulo e leitura compartilham o capítulo
+    // carregado: ir de um para o outro não recarrega o texto.
     setSelectedChapter(step.chapter);
+    if (step.kind === "verses") {
+      setHighlightedVerse(null);
+      setHighlightedVerses(new Set());
+      return;
+    }
+
     const parsedVerses = parseVersesParam(step.verses);
     setHighlightedVerses(parsedVerses);
-    setHighlightedVerse(
-      step.verse ?? (parsedVerses.size > 0 ? Math.min(...parsedVerses) : null),
-    );
+    setHighlightedVerse(step.verse);
     const trackKey = `${book.apiAbbrev}:${step.chapter}`;
     if (lastTrackedChapterRef.current !== trackKey) {
       lastTrackedChapterRef.current = trackKey;
@@ -209,7 +219,7 @@ const BiblePage = () => {
   }, [step, replace]);
 
   // Entrada na tela: deep-link/recarregar num passo fundo semeia o pai
-  // (livros -> capítulos -> leitura) para o voltar cair um passo de
+  // (livros -> capítulos -> versículos -> leitura) para o voltar cair um passo de
   // cada vez; sem parâmetro, "continue lendo" reabre onde parou, já
   // com a pilha semeada. Quem já entrou semeado (state da entrada)
   // não semeia de novo ao recarregar.
@@ -227,7 +237,11 @@ const BiblePage = () => {
     if (progress) {
       const book = bibleBooks.find((b) => b.apiAbbrev === progress.bookAbbrev);
       if (book && progress.chapter >= 1 && progress.chapter <= book.chapters) {
-        seed(seedChainForBibliaStep(chapterStep(book.apiAbbrev, progress.chapter)));
+        seed(
+          seedChainForBibliaStep(
+            readingStep(book.apiAbbrev, progress.chapter, progress.verse ?? 1),
+          ),
+        );
       }
     }
     // Só na entrada; step/progress são os valores iniciais.
@@ -289,7 +303,7 @@ const BiblePage = () => {
   const openReference = useCallback(
     (bookAbbrev: string, chapter: number, verse?: number) => {
       // Não limpa a busca: voltar da leitura cai nos resultados de novo.
-      go(chapterStep(bookAbbrev, chapter, verse), { __stepSeeded: true });
+      go(readingStep(bookAbbrev, chapter, verse ?? 1), { __stepSeeded: true });
     },
     [go]
   );
@@ -362,6 +376,15 @@ const BiblePage = () => {
     />
   );
 
+  const isReadingStep = step.kind === "reading";
+  const readingVerse = step.kind === "reading" ? step.verse : null;
+  // Refs para o carregamento do capítulo ler o passo sem virar
+  // dependência dele (versículos -> leitura não recarrega o texto).
+  const isReadingStepRef = useRef(isReadingStep);
+  isReadingStepRef.current = isReadingStep;
+  const readingVerseRef = useRef(readingVerse);
+  readingVerseRef.current = readingVerse;
+
   useEffect(() => {
     if (!selectedBook || !selectedChapter) return;
 
@@ -374,13 +397,20 @@ const BiblePage = () => {
         if (cancelled) return;
         setVerses(data.verses);
         setEpigraphs(data.epigraphs);
-        setProgress({
-          bookAbbrev: selectedBook.apiAbbrev,
-          bookName: selectedBook.name,
-          chapter: selectedChapter,
-          lastRead: new Date().toISOString(),
-        });
-        setStreak((prev) => updateStreak(prev));
+        // Só a leitura marca progresso (a lista de versículos, não):
+        // "continue lendo" reabre neste capítulo, descendo a este
+        // versículo. O observador de rolagem atualiza o versículo
+        // conforme a pessoa lê.
+        if (isReadingStepRef.current) {
+          setProgress({
+            bookAbbrev: selectedBook.apiAbbrev,
+            bookName: selectedBook.name,
+            chapter: selectedChapter,
+            verse: readingVerseRef.current ?? 1,
+            lastRead: new Date().toISOString(),
+          });
+          setStreak((prev) => updateStreak(prev));
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -398,17 +428,87 @@ const BiblePage = () => {
   }, [chapterRequestKey, selectedBook, selectedChapter, bibleVersion, setProgress, setStreak]);
 
   useEffect(() => {
-    if (!highlightedVerse || verses.length === 0 || loading) return;
+    if (!isReadingStep || !highlightedVerse || verses.length === 0 || loading) return;
 
-    const frame = window.requestAnimationFrame(() => {
+    const descerAoVersiculo = () => {
+      if (highlightedVerse <= 1) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       document.getElementById(`verse-${highlightedVerse}`)?.scrollIntoView({
         behavior: "smooth",
         block: "center",
       });
-    });
+    };
+    const frame = window.requestAnimationFrame(descerAoVersiculo);
+    // Reforço único depois que o layout assenta (resumo/áudio acima
+    // do texto podem empurrar o versículo para fora do centro).
+    const timer = window.setTimeout(descerAoVersiculo, 450);
 
-    return () => window.cancelAnimationFrame(frame);
-  }, [highlightedVerse, loading, verses.length]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [isReadingStep, highlightedVerse, loading, verses.length]);
+
+  // Entrar na leitura já marca a posição (não espera o observador):
+  // fechar o app logo em seguida ainda reabre neste versículo.
+  useEffect(() => {
+    if (!isReadingStep || !selectedBook || !selectedChapter) return;
+    setProgress({
+      bookAbbrev: selectedBook.apiAbbrev,
+      bookName: selectedBook.name,
+      chapter: selectedChapter,
+      verse: readingVerse ?? 1,
+      lastRead: new Date().toISOString(),
+    });
+    // Só ao entrar/trocar de passo de leitura; a rolagem atualiza depois.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReadingStep, selectedBook?.apiAbbrev, selectedChapter, readingVerse]);
+
+  // Posição de leitura por versículo: o versículo que cruza o terço
+  // superior da tela vira o "último lido" salvo (com debounce), para
+  // o "continue lendo" descer até ele na próxima abertura.
+  const lastSavedVerseRef = useRef<string>("");
+  useEffect(() => {
+    if (!isReadingStep || !selectedBook || !selectedChapter || verses.length === 0 || loading) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    let timer: number | undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => Number(entry.target.id.replace("verse-", "")))
+          .filter((n) => Number.isInteger(n) && n > 0)
+          .sort((a, b) => a - b);
+        if (visible.length === 0) return;
+        const verse = visible[0];
+        const key = `${selectedBook.apiAbbrev}:${selectedChapter}:${verse}`;
+        if (lastSavedVerseRef.current === key) return;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          lastSavedVerseRef.current = key;
+          setProgress({
+            bookAbbrev: selectedBook.apiAbbrev,
+            bookName: selectedBook.name,
+            chapter: selectedChapter,
+            verse,
+            lastRead: new Date().toISOString(),
+          });
+        }, 600);
+      },
+      { rootMargin: "-25% 0px -65% 0px" },
+    );
+    verses.forEach((verse) => {
+      const el = document.getElementById(`verse-${verse.number}`);
+      if (el) observer.observe(el);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [isReadingStep, selectedBook, selectedChapter, verses, loading, setProgress]);
 
   const toggleVerseSelection = useCallback((verseNumber: number) => {
     setSelectedVerses((prev) => {
@@ -650,8 +750,8 @@ const BiblePage = () => {
     return savedVerses.some((savedVerse) => savedVerse.reference === reference);
   };
 
-  // ── Chapter view with verses ──
-  if (selectedBook && selectedChapter) {
+  // ── Leitura do capítulo (descendo ao versículo do passo) ──
+  if (step.kind === "reading" && selectedBook && selectedChapter) {
     const hasSelection = selectedVerses.size > 0;
 
     const currentVersion = getVersionById(bibleVersion);
@@ -676,9 +776,9 @@ const BiblePage = () => {
     const metaDesc = highlightedTexts.length
       ? `"${highlightedTexts.join(" ").slice(0, 200)}${highlightedTexts.join(" ").length > 200 ? "…" : ""}" — ${currentVersion.shortName}`
       : `Leia ${selectedBook.name} capítulo ${selectedChapter} na versão ${currentVersion.shortName}, com destaques, notas e compartilhamento.`;
-    const metaPath = highlightedList.length
+    const metaPath = highlightedVerses.size > 0
       ? `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}&verses=${highlightedList.join(",")}`
-      : `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}`;
+      : `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}&verse=${highlightedVerse ?? 1}`;
 
     return (
       <div className="pb-20 min-h-screen">
@@ -975,9 +1075,11 @@ const BiblePage = () => {
 
         <div className="px-5 py-4 max-w-6xl mx-auto lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:px-8">
           <div className="space-y-4">
-          {highlightedVerse && !loading && !error && !hasSelection && (
+          {highlightedVerses.size > 0 && !loading && !error && !hasSelection && (
             <div className="mb-4 bg-primary/10 rounded-xl px-4 py-3">
-              <p className="text-xs text-primary font-semibold">Versículo em destaque: {highlightedVerse}</p>
+              <p className="text-xs text-primary font-semibold">
+                Versículos em destaque: {Array.from(highlightedVerses).sort((a, b) => a - b).join(", ")}
+              </p>
             </div>
           )}
 
@@ -1069,13 +1171,14 @@ const BiblePage = () => {
               <button
                 onClick={() => {
                   if (selectedChapter <= 1) return;
-                  // Trocar de capítulo é o mesmo passo de leitura
-                  // (replace): o voltar continua caindo nos capítulos.
-                  replace(
-                    chapterStep(selectedBook.apiAbbrev, selectedChapter - 1),
-                    { __stepSeeded: true },
-                  );
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  // Capítulo anterior entra como passo novo completo
+                  // (versículos -> leitura no versículo 1): o voltar
+                  // anda leitura -> versículos deste capítulo ->
+                  // leitura do capítulo de onde veio, um por vez.
+                  goChain([
+                    versesStep(selectedBook.apiAbbrev, selectedChapter - 1),
+                    readingStep(selectedBook.apiAbbrev, selectedChapter - 1, 1),
+                  ]);
                 }}
                 disabled={selectedChapter <= 1}
                 className="text-sm font-semibold text-primary disabled:opacity-30"
@@ -1085,11 +1188,10 @@ const BiblePage = () => {
               <button
                 onClick={() => {
                   if (selectedChapter >= selectedBook.chapters) return;
-                  replace(
-                    chapterStep(selectedBook.apiAbbrev, selectedChapter + 1),
-                    { __stepSeeded: true },
-                  );
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  goChain([
+                    versesStep(selectedBook.apiAbbrev, selectedChapter + 1),
+                    readingStep(selectedBook.apiAbbrev, selectedChapter + 1, 1),
+                  ]);
                 }}
                 disabled={selectedChapter >= selectedBook.chapters}
                 className="text-sm font-semibold text-primary disabled:opacity-30"
@@ -1197,7 +1299,118 @@ const BiblePage = () => {
     );
   }
 
-  // ── Chapter picker ──
+  // ── Versículos do capítulo (livro -> capítulo -> versículo) ──
+  if (step.kind === "verses" && selectedBook && selectedChapter) {
+    const lastReadVerse =
+      progress &&
+      progress.bookAbbrev === selectedBook.apiAbbrev &&
+      progress.chapter === selectedChapter
+        ? progress.verse ?? null
+        : null;
+    return (
+      <div className="pb-20 min-h-screen">
+        <PageHead
+          title={`${selectedBook.name} ${selectedChapter} — Versículos | A Bíblia do Atalaia`}
+          description={`Escolha o versículo de ${selectedBook.name} capítulo ${selectedChapter} e abra a leitura já nele, ou leia o capítulo inteiro.`}
+          path={`/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}`}
+          breadcrumbs={[
+            { name: "Início", path: "/" },
+            { name: "Bíblia", path: "/biblia" },
+            { name: `${selectedBook.name} ${selectedChapter}`, path: `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}` },
+          ]}
+        />
+        <header className="px-5 pt-12 pb-4 flex items-center gap-3 max-w-4xl mx-auto">
+          <button
+            onClick={back}
+            className="w-9 h-9 rounded-full bg-dark-card border border-white/10 flex items-center justify-center shrink-0"
+            aria-label="Voltar para os capítulos"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div className="flex flex-col flex-1 min-w-0">
+            <h1 className="text-lg font-bold truncate">
+              {selectedBook.name} {selectedChapter}
+            </h1>
+            <span className="text-xs text-dark-muted">
+              Escolha o versículo{verses.length > 0 ? ` · ${verses.length} versículos` : ""}
+            </span>
+          </div>
+          <button
+            onClick={() => setShowVersionPicker(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-card border border-white/10 text-xs font-semibold shrink-0"
+          >
+            {getVersionById(bibleVersion).shortName}
+            <ChevronDown className="w-3 h-3 text-dark-muted" />
+          </button>
+        </header>
+        <div className="px-5 max-w-4xl mx-auto">
+          <button
+            onClick={() =>
+              go(readingStep(selectedBook.apiAbbrev, selectedChapter, 1), {
+                __stepSeeded: true,
+              })
+            }
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-400 text-zinc-950 font-bold text-sm py-3.5 mb-4 active:scale-[0.99] transition"
+          >
+            <BookOpen className="w-4 h-4" /> Ler o capítulo inteiro
+          </button>
+          {loading && (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+            </div>
+          )}
+          {error && !loading && (
+            <div className="text-center py-16">
+              <p className="text-sm text-destructive mb-4">{error}</p>
+              <button
+                onClick={() => setChapterRequestKey((value) => value + 1)}
+                className="text-primary text-sm font-semibold"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
+          {!loading && !error && verses.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {verses.map((verse) => (
+                <button
+                  key={verse.number}
+                  onClick={() =>
+                    go(
+                      readingStep(selectedBook.apiAbbrev, selectedChapter, verse.number),
+                      { __stepSeeded: true },
+                    )
+                  }
+                  className={`flex items-start gap-3 rounded-2xl bg-dark-card px-4 py-3 text-left active:bg-primary active:text-primary-foreground transition-colors ${
+                    lastReadVerse === verse.number
+                      ? "ring-1 ring-amber-400/60"
+                      : ""
+                  }`}
+                >
+                  <span className="font-bold text-sm text-amber-700 dark:text-amber-400 min-w-7 shrink-0">
+                    {verse.number}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm leading-snug line-clamp-2">
+                      {verse.text}
+                    </span>
+                    {lastReadVerse === verse.number && (
+                      <span className="block text-[11px] font-semibold text-amber-600 dark:text-amber-300 mt-1">
+                        Último versículo lido
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {versionPickerModal}
+      </div>
+    );
+  }
+
+  // ── Capítulos do livro ──
   if (selectedBook) {
     return (
       <div className="pb-20 min-h-screen">
@@ -1218,7 +1431,9 @@ const BiblePage = () => {
             <button
               key={index + 1}
               onClick={() => {
-                go(chapterStep(selectedBook.apiAbbrev, index + 1), { __stepSeeded: true });
+                // Livro -> capítulo -> versículo: tocar no capítulo
+                // abre a lista de versículos dele.
+                go(versesStep(selectedBook.apiAbbrev, index + 1), { __stepSeeded: true });
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
               className="aspect-square rounded-xl bg-dark-card flex items-center justify-center text-sm font-semibold active:bg-primary active:text-primary-foreground transition-colors"

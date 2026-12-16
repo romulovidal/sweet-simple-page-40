@@ -1,6 +1,16 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
+import { useBackHandler } from "@/hooks/useBackHandler";
 import PageHead from "@/components/PageHead";
 import Cronometro from "@/components/batismo/Cronometro";
 import QuestaoCard from "@/components/batismo/QuestaoCard";
@@ -53,8 +63,14 @@ function mensagemErro(err: unknown): string {
  * envio (automático ao zerar) → resultado travado.
  */
 const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
-  const navigate = useNavigate();
   const { ordem: ordemParam } = useParams<{ ordem: string }>();
+  // Hierarquia declarada: exercício mora abaixo da lição; prova e
+  // recuperação, abaixo do curso. Deep-link frio semeia essa cadeia.
+  const { voltar, voltarPara } = useVoltarComPai(
+    modo === "exercicio"
+      ? ["/batismo", "/batismo/curso", `/batismo/licao/${ordemParam}`]
+      : ["/batismo", "/batismo/curso"],
+  );
   const [searchParams] = useSearchParams();
   const { config } = useBatismoConfig();
   const { licoes } = useBatismoLicoes();
@@ -80,6 +96,8 @@ const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
   const [comecando, setComecando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
+  const [confirmandoSaida, setConfirmandoSaida] = useState(false);
+  const [rearmarVoltar, setRearmarVoltar] = useState(0);
   const enviandoRef = useRef(false);
 
   const tentativaEnviada: BatismoTentativa | undefined = useMemo(
@@ -166,6 +184,37 @@ const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
 
   const respondidas = Object.keys(respostas).length;
 
+  // Respondendo: voltar (sistema ou seta) pede confirmação — sair sem
+  // enviar perde as respostas marcadas e o cronômetro segue correndo
+  // no servidor. Regras/resultado/travado: voltar anda um passo.
+  useBackHandler(
+    fase === "respondendo" && !confirmandoSaida,
+    () => setConfirmandoSaida(true),
+    rearmarVoltar,
+  );
+
+  // Com o diálogo aberto, voltar fecha o diálogo e continua a
+  // tentativa (nunca sai sem a confirmação explícita).
+  useBackHandler(confirmandoSaida, () => {
+    setConfirmandoSaida(false);
+    setRearmarVoltar((n) => n + 1);
+  });
+
+  const gestoVoltar = () => {
+    if (fase === "respondendo") setConfirmandoSaida(true);
+    else voltar();
+  };
+
+  const continuarRespondendo = () => {
+    setConfirmandoSaida(false);
+    setRearmarVoltar((n) => n + 1);
+  };
+
+  const sairSemEnviar = () => {
+    setConfirmandoSaida(false);
+    voltar();
+  };
+
   // Já enviada: mostra o resultado travado
   const mostrarTravado = fase !== "resultado" && tentativaEnviada && fase === "regras";
 
@@ -175,7 +224,7 @@ const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
 
       <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto flex items-center gap-3">
         <button
-          onClick={() => navigate("/batismo/curso")}
+          onClick={gestoVoltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >
@@ -205,7 +254,7 @@ const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
               · {tentativaEnviada.acertos ?? 0} de {tentativaEnviada.total} acertos. As respostas
               estão travadas e não podem ser editadas.
             </p>
-            <Button onClick={() => navigate("/batismo/curso")} variant="secondary">
+            <Button onClick={() => voltarPara("/batismo/curso")} variant="secondary">
               Voltar ao curso
             </Button>
           </div>
@@ -289,13 +338,39 @@ const BatismoTentativaPage = ({ modo }: { modo: "exercicio" | "prova" }) => {
                   recuperação.
                 </p>
               )}
-              <Button onClick={() => navigate("/batismo/curso")} className="h-11">
+              <Button onClick={() => voltarPara("/batismo/curso")} className="h-11">
                 Voltar ao curso
               </Button>
             </div>
           )
         )}
       </div>
+
+      <Dialog
+        open={confirmandoSaida}
+        onOpenChange={(open) => {
+          if (!open) continuarRespondendo();
+        }}
+      >
+        <DialogContent className="max-w-sm mx-auto rounded-2xl bg-[hsl(var(--dark-card))] border-[hsl(var(--dark-card-hover))]">
+          <DialogHeader>
+            <DialogTitle>Sair sem enviar?</DialogTitle>
+            <DialogDescription>
+              Você já respondeu {respondidas} de {questoes.length} questões. Se sair
+              agora, as respostas marcadas serão perdidas e o tempo continua
+              correndo. Depois de enviar, não dá para editar nem refazer.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col gap-2 sm:flex-col">
+            <Button onClick={continuarRespondendo} className="w-full h-11">
+              Continuar respondendo
+            </Button>
+            <Button onClick={sairSemEnviar} variant="secondary" className="w-full h-11">
+              Sair sem enviar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

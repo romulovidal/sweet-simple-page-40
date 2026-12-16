@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { registerPushNotifications, isPushEnabled } from "@/lib/pushNotifications";
+import { useBackHandler } from "@/hooks/useBackHandler";
 
 type PromptPhase = "hidden" | "modal" | "waiting-system" | "done";
 
@@ -111,6 +112,11 @@ const PushPermissionPrompt = () => {
     setPhase("hidden");
     notifyClosed();
   };
+
+  // Modal aberto: voltar dispensa como o "Agora não" (snooze de 7
+  // dias), sem sair da tela de baixo. Na fase waiting-system quem
+  // manda é o diálogo do navegador, sem interceptação.
+  useBackHandler(phase === "modal", handleDismiss);
 
   if (phase === "hidden" || phase === "done") return null;
 

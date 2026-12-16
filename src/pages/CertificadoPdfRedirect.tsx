@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import PageHead from "@/components/PageHead";
 import { Button } from "@/components/ui/button";
 import { batismoDb } from "@/lib/batismo";
 import { ArrowLeft, Download, Loader2 } from "lucide-react";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 
 /**
  * Visualizador do certificado no domínio próprio:
@@ -12,7 +13,9 @@ import { ArrowLeft, Download, Loader2 } from "lucide-react";
  */
 const CertificadoPdfRedirect = () => {
   const { codigo } = useParams<{ codigo: string }>();
-  const navigate = useNavigate();
+  // Aberto em aba nova a partir do certificado (ou link direto):
+  // entrada fria ganha a página do certificado como pai.
+  const { voltar } = useVoltarComPai(["/", "/batismo/certificado"]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -106,7 +109,7 @@ const CertificadoPdfRedirect = () => {
       />
       <header className="px-4 py-3 flex items-center gap-3 border-b border-border/40">
         <button
-          onClick={() => navigate(-1)}
+          onClick={voltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >

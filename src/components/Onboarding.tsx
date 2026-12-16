@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { BIBLE_VERSIONS, DEFAULT_VERSION_ID } from "@/services/bibleApi";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useBackHandler } from "@/hooks/useBackHandler";
 import { Check, ChevronRight, Bell, BookOpen, Sparkles, Download } from "lucide-react";
 import { registerPushNotifications, isPushEnabled } from "@/lib/pushNotifications";
 import { toast } from "sonner";
@@ -31,6 +32,16 @@ const Onboarding = () => {
       window.removeEventListener("beforeinstallprompt", handler);
     };
   }, []);
+
+  // Voltar anda um passo do onboarding; no primeiro, fecha (mesmo
+  // gesto do "Pular por enquanto"). Sentinela rearmada a cada passo.
+  useBackHandler(show, () => {
+    if (step > 1) setStep((s) => s - 1);
+    else {
+      setShow(false);
+      window.dispatchEvent(new CustomEvent("onboarding:closed"));
+    }
+  }, step);
 
   if (!show) return null;
 

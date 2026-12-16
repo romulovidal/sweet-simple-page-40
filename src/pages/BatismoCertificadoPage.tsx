@@ -1,14 +1,14 @@
 
-import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import PageHead from "@/components/PageHead";
 import { useMinhaInscricao } from "@/hooks/useBatismo";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 import { formatarDataBR } from "@/lib/batismo";
 import { ArrowLeft, Award, Download, Loader2 } from "lucide-react";
 
 /** Página do certificado do aluno: baixa o PDF via URL assinada. */
 const BatismoCertificadoPage = () => {
-  const navigate = useNavigate();
+  const { voltar, voltarPara } = useVoltarComPai(["/batismo", "/batismo/curso"]);
   const { inscricao, certificado, loading } = useMinhaInscricao();
 
   const baixar = () => {
@@ -27,7 +27,7 @@ const BatismoCertificadoPage = () => {
 
       <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto flex items-center gap-3">
         <button
-          onClick={() => navigate("/batismo/curso")}
+          onClick={voltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >
@@ -50,7 +50,7 @@ const BatismoCertificadoPage = () => {
                 ? "Você já foi aprovado(a)! A liderança vai gerar seu certificado em breve."
                 : "Conclua o curso com média suficiente para receber o certificado."}
             </p>
-            <Button onClick={() => navigate("/batismo/curso")} variant="secondary">
+            <Button onClick={() => voltarPara("/batismo/curso")} variant="secondary">
               Voltar ao curso
             </Button>
           </div>

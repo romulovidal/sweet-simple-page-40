@@ -25,6 +25,8 @@ import AtisAutomations from "@/components/admin/atis/AtisAutomations";
 import AtisHistory from "@/components/admin/atis/AtisHistory";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { useBackHandler } from "@/hooks/useBackHandler";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 
 const AtisPage = () => {
   const navigate = useNavigate();
@@ -32,6 +34,10 @@ const AtisPage = () => {
   const { user, loading: authLoading } = useAuth();
   const { isAdmin, loading: roleLoading } = useIsAdmin();
   const [moreOpen, setMoreOpen] = useState(false);
+  const { voltar } = useVoltarComPai(["/admin"]);
+
+  // Menu "mais" é overlay: voltar fecha o menu sem sair da seção.
+  useBackHandler(moreOpen, () => setMoreOpen(false));
 
   const recipients = location.pathname.startsWith("/atis/destinatarios");
   const birthdays = location.pathname.startsWith("/atis/aniversariantes");
@@ -82,7 +88,7 @@ const AtisPage = () => {
     <div className="min-h-screen bg-[hsl(var(--dark-bg))] text-[hsl(var(--dark-text))]">
       <header className="sticky top-0 z-40 bg-[hsl(var(--dark-bg))]/95 backdrop-blur-xl border-b border-[hsl(var(--dark-card))]">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-15 min-h-[60px] flex items-center gap-3">
-          <button onClick={() => navigate("/admin")} aria-label="Voltar ao painel administrativo" className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] active:scale-95 hover:bg-[hsl(var(--dark-card-hover))] text-[hsl(var(--dark-text))] transition shrink-0">
+          <button onClick={voltar} aria-label="Voltar ao painel administrativo" className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] active:scale-95 hover:bg-[hsl(var(--dark-card-hover))] text-[hsl(var(--dark-text))] transition shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </button>
           <span className="w-10 h-10 rounded-2xl grid place-items-center bg-primary/15 text-primary shrink-0"><MessageCircle className="w-5 h-5" /></span>
@@ -94,14 +100,14 @@ const AtisPage = () => {
         </div>
 
         <div className="hidden md:flex max-w-5xl mx-auto px-6 pb-3 gap-2 overflow-x-auto">
-          <button onClick={() => navigate("/atis")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${dashboard ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><LayoutDashboard className="w-4 h-4" /> Painel</button>
-          <button onClick={() => navigate("/atis/destinatarios")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${recipients ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><ContactRound className="w-4 h-4" /> Destinatários</button>
-          <button onClick={() => navigate("/atis/aniversariantes")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${birthdays ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Cake className="w-4 h-4" /> Aniversariantes</button>
-          <button onClick={() => navigate("/atis/conexao")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${connection ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Smartphone className="w-4 h-4" /> Conexão</button>
-          <button onClick={() => navigate("/atis/configuracoes")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${settings ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Settings2 className="w-4 h-4" /> Configurações</button>
-          <button onClick={() => navigate("/atis/enviar")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${sendView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Send className="w-4 h-4" /> Enviar</button>
-          <button onClick={() => navigate("/atis/automacoes")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${automationsView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><WandSparkles className="w-4 h-4" /> Automações</button>
-          <button onClick={() => navigate("/atis/historico")} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${historyView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><History className="w-4 h-4" /> Histórico</button>
+          <button onClick={() => navigate("/atis", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${dashboard ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><LayoutDashboard className="w-4 h-4" /> Painel</button>
+          <button onClick={() => navigate("/atis/destinatarios", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${recipients ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><ContactRound className="w-4 h-4" /> Destinatários</button>
+          <button onClick={() => navigate("/atis/aniversariantes", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${birthdays ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Cake className="w-4 h-4" /> Aniversariantes</button>
+          <button onClick={() => navigate("/atis/conexao", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${connection ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Smartphone className="w-4 h-4" /> Conexão</button>
+          <button onClick={() => navigate("/atis/configuracoes", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${settings ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Settings2 className="w-4 h-4" /> Configurações</button>
+          <button onClick={() => navigate("/atis/enviar", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${sendView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><Send className="w-4 h-4" /> Enviar</button>
+          <button onClick={() => navigate("/atis/automacoes", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${automationsView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><WandSparkles className="w-4 h-4" /> Automações</button>
+          <button onClick={() => navigate("/atis/historico", { replace: true })} className={`h-9 px-4 rounded-xl shrink-0 text-xs font-bold flex items-center gap-2 ${historyView ? "bg-primary text-primary-foreground" : "bg-[hsl(var(--dark-card))] text-[hsl(var(--dark-muted))]"}`}><History className="w-4 h-4" /> Histórico</button>
         </div>
       </header>
 
@@ -116,14 +122,14 @@ const AtisPage = () => {
               <div><p className="text-[10px] uppercase tracking-[0.18em] text-primary">ATIS</p><p className="text-sm font-bold mt-0.5">Mais opções</p></div>
               <button onClick={() => setMoreOpen(false)} className="w-9 h-9 rounded-xl grid place-items-center bg-[hsl(var(--dark-bg))] text-[hsl(var(--dark-muted))]"><X className="w-4 h-4" /></button>
             </div>
-            <button onClick={() => navigate("/atis/configuracoes")} className={`w-full mt-2 rounded-2xl p-3 flex items-center gap-3 text-left ${settings ? "bg-primary/15 border border-primary/20" : "bg-[hsl(var(--dark-bg))]"}`}><span className="w-10 h-10 rounded-xl grid place-items-center bg-primary/15 text-primary"><Settings2 className="w-5 h-5" /></span><div><p className="text-xs font-bold">Configurações do ATIS</p><p className="text-[10px] text-[hsl(var(--dark-muted))] mt-0.5">Editar prompt e comportamento do assistente</p></div></button>
+            <button onClick={() => navigate("/atis/configuracoes", { replace: true })} className={`w-full mt-2 rounded-2xl p-3 flex items-center gap-3 text-left ${settings ? "bg-primary/15 border border-primary/20" : "bg-[hsl(var(--dark-bg))]"}`}><span className="w-10 h-10 rounded-xl grid place-items-center bg-primary/15 text-primary"><Settings2 className="w-5 h-5" /></span><div><p className="text-xs font-bold">Configurações do ATIS</p><p className="text-[10px] text-[hsl(var(--dark-muted))] mt-0.5">Editar prompt e comportamento do assistente</p></div></button>
             <div className="grid grid-cols-3 gap-2 mt-3">
               {[
                 ["Enviar", Send, "/atis/enviar"],
                 ["Automações", WandSparkles, "/atis/automacoes"],
                 ["Histórico", History, "/atis/historico"],
               ].map(([label, Icon, path]: any) => (
-                <button key={label} onClick={() => navigate(path)} className="rounded-2xl bg-[hsl(var(--dark-bg))] p-3 min-h-[92px] flex flex-col items-center justify-center text-center active:scale-95 transition">
+                <button key={label} onClick={() => navigate(path, { replace: true })} className="rounded-2xl bg-[hsl(var(--dark-bg))] p-3 min-h-[92px] flex flex-col items-center justify-center text-center active:scale-95 transition">
                   <Icon className="w-5 h-5 text-primary" />
                   <p className="text-[11px] font-bold mt-2">{label}</p>
                   <p className="text-[9px] text-emerald-400 mt-0.5">Disponível</p>
@@ -137,10 +143,10 @@ const AtisPage = () => {
 
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-[60] bg-[hsl(var(--dark-card))]/96 backdrop-blur-xl border-t border-[hsl(var(--dark-card-hover))] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)]">
         <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
-          <button onClick={() => navigate("/atis")} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(dashboard)}`} aria-current={dashboard ? "page" : undefined}><LayoutDashboard className="w-5 h-5" /><span className="text-[9px] font-bold">Painel</span></button>
-          <button onClick={() => navigate("/atis/destinatarios")} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(recipients)}`} aria-current={recipients ? "page" : undefined}><ContactRound className="w-5 h-5" /><span className="text-[9px] font-bold">Destinos</span></button>
-          <button onClick={() => navigate("/atis/aniversariantes")} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(birthdays)}`} aria-current={birthdays ? "page" : undefined}><Cake className="w-5 h-5" /><span className="text-[9px] font-bold">Anivers.</span></button>
-          <button onClick={() => navigate("/atis/conexao")} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(connection)}`} aria-current={connection ? "page" : undefined}><Smartphone className="w-5 h-5" /><span className="text-[9px] font-bold">Conexão</span></button>
+          <button onClick={() => navigate("/atis", { replace: true })} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(dashboard)}`} aria-current={dashboard ? "page" : undefined}><LayoutDashboard className="w-5 h-5" /><span className="text-[9px] font-bold">Painel</span></button>
+          <button onClick={() => navigate("/atis/destinatarios", { replace: true })} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(recipients)}`} aria-current={recipients ? "page" : undefined}><ContactRound className="w-5 h-5" /><span className="text-[9px] font-bold">Destinos</span></button>
+          <button onClick={() => navigate("/atis/aniversariantes", { replace: true })} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(birthdays)}`} aria-current={birthdays ? "page" : undefined}><Cake className="w-5 h-5" /><span className="text-[9px] font-bold">Anivers.</span></button>
+          <button onClick={() => navigate("/atis/conexao", { replace: true })} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${navButton(connection)}`} aria-current={connection ? "page" : undefined}><Smartphone className="w-5 h-5" /><span className="text-[9px] font-bold">Conexão</span></button>
           <button onClick={() => setMoreOpen((value) => !value)} className={`flex flex-col items-center justify-center gap-1 active:scale-95 transition ${moreOpen || settings || sendView || automationsView || historyView ? "text-primary" : "text-[hsl(var(--dark-muted))]"}`} aria-expanded={moreOpen}><MoreHorizontal className="w-5 h-5" /><span className="text-[9px] font-bold">Mais</span></button>
         </div>
       </nav>

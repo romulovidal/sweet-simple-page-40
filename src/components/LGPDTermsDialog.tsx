@@ -7,6 +7,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useBackHandler } from "@/hooks/useBackHandler";
 
 interface LGPDTermsDialogProps {
   children: React.ReactNode;
@@ -14,6 +15,8 @@ interface LGPDTermsDialogProps {
 
 const LGPDTermsDialog = ({ children }: LGPDTermsDialogProps) => {
   const [open, setOpen] = useState(false);
+  // Voltar fecha os termos sem sair da tela de baixo.
+  useBackHandler(open, () => setOpen(false));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

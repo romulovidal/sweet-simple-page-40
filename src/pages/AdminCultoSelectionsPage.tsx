@@ -5,11 +5,16 @@ import { ArrowLeft, CalendarRange, Music2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import PageHead from "@/components/PageHead";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
+import { useBackHandler } from "@/hooks/useBackHandler";
 
 const AdminCultoSelectionsPage = () => {
   const navigate = useNavigate();
+  const { voltar } = useVoltarComPai(["/harpa"]);
   const { isAdmin, loading } = useIsAdmin();
   const [tab, setTab] = useState<"organization" | "songs">("organization");
+  // Aba Hinos é um passo acima de Organização: voltar retorna a ela.
+  useBackHandler(tab === "songs", () => setTab("organization"));
 
   if (loading) return null;
   if (!isAdmin) {
@@ -23,7 +28,7 @@ const AdminCultoSelectionsPage = () => {
 
       <header className="sticky top-0 z-30 bg-[hsl(var(--dark-bg))]/90 backdrop-blur border-b border-[hsl(var(--dark-card-hover))]">
         <div className="max-w-5xl mx-auto px-4 lg:px-8 h-14 flex items-center gap-3">
-          <button onClick={() => navigate("/harpa")} className="p-1 -ml-1 hover:bg-[hsl(var(--dark-card-hover))] rounded-full transition-colors" aria-label="Voltar">
+          <button onClick={voltar} className="p-1 -ml-1 hover:bg-[hsl(var(--dark-card-hover))] rounded-full transition-colors" aria-label="Voltar">
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div>

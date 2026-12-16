@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import PageHead from "@/components/PageHead";
 import CronogramaCurso from "@/components/batismo/CronogramaCurso";
 import { useBatismoConfig, useBatismoLicoes, useMinhaInscricao } from "@/hooks/useBatismo";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 import {
   calcularMedia,
   dataPrevistaLicao,
@@ -28,6 +29,7 @@ import {
 /** Trilha do aluno: lições, notas, prova final, recuperação e status. */
 const BatismoCursoPage = () => {
   const navigate = useNavigate();
+  const { voltar } = useVoltarComPai(["/batismo"]);
   const { config, loading: loadingConfig } = useBatismoConfig();
   const { licoes, loading: loadingLicoes } = useBatismoLicoes();
   const { inscricao, tentativas, certificado, loading: loadingInscricao } = useMinhaInscricao();
@@ -86,7 +88,7 @@ const BatismoCursoPage = () => {
 
       <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto flex items-center gap-3">
         <button
-          onClick={() => navigate("/batismo")}
+          onClick={voltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >

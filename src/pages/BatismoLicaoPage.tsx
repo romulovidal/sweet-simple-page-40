@@ -13,11 +13,13 @@ import {
   formatarDataBR,
 } from "@/lib/batismo";
 import { bibleUrlFromReference } from "@/lib/bibleNav";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 import { ArrowLeft, BookOpen, CheckCircle2, Loader2, Lock, Sparkles } from "lucide-react";
 
 /** Tela de leitura de uma lição do curso. */
 const BatismoLicaoPage = () => {
   const navigate = useNavigate();
+  const { voltar, voltarPara } = useVoltarComPai(["/batismo", "/batismo/curso"]);
   const { ordem: ordemParam } = useParams<{ ordem: string }>();
   const ordem = Number(ordemParam || 0);
   const { config } = useBatismoConfig();
@@ -54,7 +56,7 @@ const BatismoLicaoPage = () => {
     return (
       <div className="pb-24 min-h-screen px-5 pt-16 max-w-2xl mx-auto text-center space-y-4">
         <p className="text-base font-semibold">Lição não encontrada.</p>
-        <Button onClick={() => navigate("/batismo/curso")} className="h-11">
+        <Button onClick={() => voltarPara("/batismo/curso")} className="h-11">
           Voltar ao curso
         </Button>
       </div>
@@ -76,7 +78,7 @@ const BatismoLicaoPage = () => {
 
       <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto flex items-center gap-3">
         <button
-          onClick={() => navigate("/batismo/curso")}
+          onClick={voltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >
@@ -102,7 +104,7 @@ const BatismoLicaoPage = () => {
                   )} às 6h da manhã. Uma lição por dia, para você meditar com calma.`
                 : "Conclua a lição anterior para liberar esta."}
             </p>
-            <Button onClick={() => navigate("/batismo/curso")} variant="secondary">
+            <Button onClick={() => voltarPara("/batismo/curso")} variant="secondary">
               Voltar ao curso
             </Button>
           </div>
@@ -190,7 +192,7 @@ const BatismoLicaoPage = () => {
                   size="sm"
                   variant="secondary"
                   className="ml-auto"
-                  onClick={() => navigate("/batismo/curso")}
+                  onClick={() => voltarPara("/batismo/curso")}
                 >
                   Voltar ao curso
                 </Button>

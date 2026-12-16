@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import PageHead from "@/components/PageHead";
 import CronogramaCurso from "@/components/batismo/CronogramaCurso";
 import { useBatismoConfig, useBatismoLicoes, useMinhaInscricao } from "@/hooks/useBatismo";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
+import { useBackHandler } from "@/hooks/useBackHandler";
 import { batismoDb, ehMenorDeIdade, notificarAdminsBatismo } from "@/lib/batismo";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2 } from "lucide-react";
@@ -19,6 +21,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
  */
 const BatismoInscricaoPage = () => {
   const navigate = useNavigate();
+  const { voltar } = useVoltarComPai(["/batismo"]);
   const { user, profile, loading: authLoading } = useAuth();
   const { config } = useBatismoConfig();
   const { licoes } = useBatismoLicoes();
@@ -47,6 +50,10 @@ const BatismoInscricaoPage = () => {
   useEffect(() => {
     if (!loadingInscricao && inscricao) navigate("/batismo/curso", { replace: true });
   }, [inscricao, loadingInscricao, navigate]);
+
+  // Login é um passo acima do cadastro (padrão inicial): voltar do
+  // login cai no cadastro, sem sair da inscrição.
+  useBackHandler(!user && authMode === "login", () => setAuthMode("signup"));
 
   const menor = useMemo(
     () => (dataNascimento ? ehMenorDeIdade(dataNascimento) : false),
@@ -127,7 +134,9 @@ const BatismoInscricaoPage = () => {
 
       toast.success("Inscrição feita! Bem-vindo(a) ao curso.");
       if (data?.id) void notificarAdminsBatismo("nova_inscricao", data.id);
-      navigate("/batismo/curso");
+      // Replace: inscrição concluída não fica na pilha (voltar do curso
+      // não retorna ao formulário).
+      navigate("/batismo/curso", { replace: true });
     } catch (err: any) {
       if (String(err?.message || "").includes("WHATSAPP_RESPONSAVEL_OBRIGATORIO")) {
         toast.error("Menor de idade sem WhatsApp próprio precisa do WhatsApp do responsável");
@@ -149,7 +158,7 @@ const BatismoInscricaoPage = () => {
 
       <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto flex items-center gap-3">
         <button
-          onClick={() => navigate("/batismo")}
+          onClick={voltar}
           aria-label="Voltar"
           className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))] shrink-0"
         >

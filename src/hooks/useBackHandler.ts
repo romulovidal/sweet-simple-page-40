@@ -17,7 +17,7 @@ import { useEffect, useRef } from "react";
 // Any popstate matching one of these is ignored by ALL handlers.
 const syntheticPops = new Set<string>();
 
-export function useBackHandler(active: boolean, onBack: () => void) {
+export function useBackHandler(active: boolean, onBack: () => void, rearmKey?: unknown) {
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
 
@@ -69,5 +69,9 @@ export function useBackHandler(active: boolean, onBack: () => void) {
         window.history.back();
       }
     };
-  }, [active]);
+    // rearmKey: quando muda com o overlay ainda aberto (ex.: passo do
+    // onboarding, "continuar respondendo" na tentativa), a sentinela é
+    // rearmada para o próximo voltar também ser interceptado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, rearmKey]);
 }

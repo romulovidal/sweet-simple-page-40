@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useBackHandler } from "@/hooks/useBackHandler";
 import { Bell } from "lucide-react";
 
 interface PushData {
@@ -44,6 +45,9 @@ const PushNotificationViewer = () => {
       navigator.serviceWorker?.removeEventListener("message", handler);
     };
   }, [navigate]);
+
+  // Voltar fecha o aviso sem sair da tela de baixo.
+  useBackHandler(open, () => setOpen(false));
 
   if (!data) return null;
 

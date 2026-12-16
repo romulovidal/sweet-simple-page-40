@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import PageHead from "@/components/PageHead";
 import { batismoDb } from "@/lib/batismo";
-import { BadgeCheck, BadgeX, Loader2, Search } from "lucide-react";
+import { BadgeCheck, BadgeX, Loader2, Search, ArrowLeft } from "lucide-react";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 
 interface ResultadoValidacao {
   valido: boolean;
@@ -23,6 +24,8 @@ interface ResultadoValidacao {
  */
 const ValidarCertificadoPage = () => {
   const [searchParams] = useSearchParams();
+  // Destino do QR Code: entrada fria ganha o Início como pai.
+  const { voltar } = useVoltarComPai(["/"]);
   const [codigo, setCodigo] = useState(searchParams.get("codigo") || "");
   const [resultado, setResultado] = useState<ResultadoValidacao | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -59,7 +62,16 @@ const ValidarCertificadoPage = () => {
         path="/validar-certificado"
       />
 
-      <header className="px-5 pt-12 pb-4 max-w-2xl mx-auto text-center">
+      <div className="px-5 pt-12 max-w-2xl mx-auto">
+        <button
+          onClick={voltar}
+          aria-label="Voltar"
+          className="w-10 h-10 rounded-2xl grid place-items-center bg-[hsl(var(--dark-card))] hover:bg-[hsl(var(--dark-card-hover))]"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+      </div>
+      <header className="px-5 pt-4 pb-4 max-w-2xl mx-auto text-center">
         <p className="text-[11px] uppercase tracking-[0.2em] text-amber-700 dark:text-amber-400/90 font-semibold">
           Ministério Atalaias de Betel
         </p>

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { driver, type Driver } from "driver.js";
 import "driver.js/dist/driver.css";
 import { useAppTour } from "@/hooks/useAppTour";
+import { useBackHandler } from "@/hooks/useBackHandler";
 
 type Step = {
   selector?: string;
@@ -329,6 +330,8 @@ const AppTour = () => {
   const hasStartedRef = useRef(false);
   const finishingRef = useRef(false);
   const dontShowRef = useRef(true);
+  const [tourRodando, setTourRodando] = useState(false);
+  const [rearmarVoltar, setRearmarVoltar] = useState(0);
 
   const cleanupTour = useCallback(() => {
     if (timerRef.current) {
@@ -341,6 +344,7 @@ const AppTour = () => {
       driverRef.current = null;
     }
     hasStartedRef.current = false;
+    setTourRodando(false);
   }, []);
 
   /** Injeta o checkbox "Não mostrar novamente" no popover atual. */
@@ -397,6 +401,7 @@ const AppTour = () => {
         driverRef.current = null;
       }
       hasStartedRef.current = false;
+      setTourRodando(false);
     },
     [finishTour]
   );
@@ -479,6 +484,7 @@ const AppTour = () => {
           
           driverRef.current = null;
           hasStartedRef.current = false;
+          setTourRodando(false);
 
           if (wasFinishing) return;
 
@@ -502,6 +508,7 @@ const AppTour = () => {
       });
 
       driverRef.current = instance;
+      setTourRodando(true);
       instance.drive();
     }, 600);
   }, [completeTour, finishTour, injectDontShowCheckbox, location.pathname, navigate]);
@@ -529,6 +536,20 @@ const AppTour = () => {
       cleanupTour();
     };
   }, [cleanupTour]);
+
+  // Voltar com o tour aberto pede a mesma confirmação de saída do X;
+  // se a pessoa ficar, a sentinela rearma para o próximo voltar.
+  useBackHandler(
+    tourRodando,
+    () => {
+      const confirmed = window.confirm(
+        "Tem certeza que deseja sair do tour? Você pode refazê-lo em Você → Configurações."
+      );
+      if (confirmed) completeTour(dontShowRef.current);
+      else setRearmarVoltar((n) => n + 1);
+    },
+    rearmarVoltar,
+  );
 
   return null;
 };

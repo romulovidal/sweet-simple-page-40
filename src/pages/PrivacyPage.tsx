@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
+import { useVoltarComPai } from "@/hooks/useVoltarComPai";
 import PageHead from "@/components/PageHead";
 import { Shield, ArrowLeft } from "lucide-react";
 
 const PrivacyPage = () => {
+  const { voltar } = useVoltarComPai(["/"]);
   return (
     <div className="pb-20 min-h-screen max-w-3xl mx-auto">
       <PageHead
@@ -11,9 +13,9 @@ const PrivacyPage = () => {
         path="/privacidade"
       />
       <header className="px-5 pt-10 pb-6 flex items-center gap-3">
-        <Link to="/" className="text-primary text-sm font-semibold flex items-center gap-1">
+        <button onClick={voltar} className="text-primary text-sm font-semibold flex items-center gap-1">
           <ArrowLeft className="w-4 h-4" /> Início
-        </Link>
+        </button>
       </header>
 
       <div className="px-5">

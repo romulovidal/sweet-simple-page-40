@@ -12,11 +12,17 @@
 //   /harpa/<número>        -> preview/harpa/<número>      hino da Harpa Cristã
 //   /canticos/<número>     -> preview/canticos/<número>   cântico
 //   /biblia?book=&chapter= -> preview/biblia?book=&chapter=[&verse=|&verses=]
+//   seções (fatia 7)       -> preview/secao/<chave>      Início, Harpa,
+//     Cânticos, Planos, Explorar, Perfil, Batismo, Manual, certificado
+//   /estudos/revistas[?pasta=] -> preview/biblioteca     Biblioteca/pasta
+//   /certificado/<código>  -> preview/certificado        sem dado pessoal
 // Imagens geradas (1200x630, mesmo padrão satori/resvg da função `og`):
 //   preview/img/harpa/<número>.png
 //   preview/img/canticos/<número>.png
 //   preview/img/capitulo/<apiAbbrev>-<capítulo>.png[?verse=<n>]
 //   preview/img/estudo/<slug>.jpg  arte do estudo em paisagem leve
+//   preview/img/secao/<chave>.png  cartão fixo da seção (1200x630)
+//   preview/img/pasta/<pasta>.png  cartão da pasta da Biblioteca
 // Estudo NÃO usa a arte crua (retrato 1280x1920, 255-791 KB: o WhatsApp
 // ignora o preview). A função serve a arte transformada pelo Storage
 // (cover 1200x630, JPEG ~80-140 KB); sem arte/transformação, cartão
@@ -216,6 +222,163 @@ export function estudoArteTransformUrl(imageUrl: string): string | null {
   const base = imageUrl.slice(0, at) + "/storage/v1/render/image/public/" +
     imageUrl.slice(at + marker.length).split("?")[0];
   return `${base}?width=1200&height=630&resize=cover&quality=75`;
+}
+
+
+export interface SectionDef {
+  path: string;
+  title: string;
+  description: string;
+  kicker: string;
+  headline: string;
+  snippet: string;
+}
+
+/** Seções fixas do app (fatia 7): preview próprio por seção/cantinho. */
+export const SECTIONS: Record<string, SectionDef> = {
+  inicio: {
+    path: "/",
+    title: "Bíblia do Atalaia — Leia, Medite e Compartilhe",
+    description:
+      "Versículo do dia, oração, destaques e a Palavra de Deus todos os dias na Bíblia do Atalaia.",
+    kicker: "Ministério Atalaias de Betel",
+    headline: "A Bíblia do Atalaia",
+    snippet: "Leia, medite e compartilhe a Palavra de Deus todos os dias.",
+  },
+  comunidade: {
+    path: "/?tab=comunidade",
+    title: "Comunidade — Bíblia do Atalaia",
+    description:
+      "Veja o que a comunidade está lendo e compartilhando na Bíblia do Atalaia.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Comunidade",
+    snippet: "A Palavra compartilhada entre irmãos, todos os dias.",
+  },
+  biblia: {
+    path: "/biblia",
+    title: "Bíblia — Bíblia do Atalaia",
+    description:
+      "Leia a Bíblia online e offline, livro, capítulo e versículo, na Bíblia do Atalaia.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Leia a Bíblia",
+    snippet: "Livro, capítulo e versículo — online e offline, grátis.",
+  },
+  harpa: {
+    path: "/harpa",
+    title: "Harpa Cristã — Bíblia do Atalaia",
+    description:
+      "Todos os hinos da Harpa Cristã com letra, busca, temas e seleção para o culto.",
+    kicker: "Harpa Cristã",
+    headline: "Harpa Cristã",
+    snippet: "Cante os hinos que marcaram gerações, com a letra na tela.",
+  },
+  canticos: {
+    path: "/canticos",
+    title: "Cânticos — Bíblia do Atalaia",
+    description:
+      "Cânticos de louvor com a letra completa para cantar e compartilhar.",
+    kicker: "Cânticos",
+    headline: "Cânticos de Louvor",
+    snippet: "Letras completas para adorar onde você estiver.",
+  },
+  biblioteca: {
+    path: "/estudos/revistas",
+    title: "Biblioteca de Estudos — Bíblia do Atalaia",
+    description:
+      "Estudos bíblicos completos do Ministério Atalaias de Betel: contexto, versículo por versículo e aplicação para hoje, com PDF e áudio.",
+    kicker: "Biblioteca de Estudos",
+    headline: "Biblioteca de Estudos",
+    snippet: "Acervo do Ministério Atalaias de Betel, com PDF e áudio.",
+  },
+  planos: {
+    path: "/planos",
+    title: "Planos de Leitura — Bíblia do Atalaia",
+    description:
+      "Planos de leitura da Bíblia dia a dia, com progresso salvo no seu aparelho.",
+    kicker: "Planos de Leitura",
+    headline: "Planos de Leitura",
+    snippet: "Um dia de cada vez, sem perder o fio da leitura.",
+  },
+  descubra: {
+    path: "/descubra",
+    title: "Explorar — Bíblia do Atalaia",
+    description:
+      "Explore estudos, personagens bíblicos e conteúdos para crescer na Palavra.",
+    kicker: "Explorar",
+    headline: "Explorar",
+    snippet: "Estudos, personagens e tesouros da Palavra para descobrir.",
+  },
+  perfil: {
+    path: "/perfil",
+    title: "Meu Perfil — Bíblia do Atalaia",
+    description:
+      "Seus versículos salvos, histórico de leitura e configurações na Bíblia do Atalaia.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Meu Perfil",
+    snippet: "Salvos, histórico e configurações do seu app.",
+  },
+  batismo: {
+    path: "/batismo",
+    title: "Curso de Batismo — Ministério Atalaias de Betel",
+    description:
+      "Curso de preparação para o batismo do Ministério Atalaias de Betel: lições, exercícios e certificado.",
+    kicker: "Ministério Atalaias de Betel",
+    headline: "Curso de Batismo",
+    snippet: "Preparação passo a passo para o batismo nas águas.",
+  },
+  manual: {
+    path: "/manual",
+    title: "Manual do App — Bíblia do Atalaia",
+    description:
+      "Como usar a Bíblia do Atalaia: leitura, Harpa, estudos, planos e compartilhamento.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Manual do App",
+    snippet: "Tudo o que o app faz, explicado de forma simples.",
+  },
+  certificado: {
+    path: "/validar-certificado",
+    title: "Certificado — Ministério Atalaias de Betel",
+    description:
+      "Certificado do Ministério Atalaias de Betel. Valide a autenticidade pelo código no app Bíblia do Atalaia.",
+    kicker: "Ministério Atalaias de Betel",
+    headline: "Certificado",
+    snippet: "Ministério Atalaias de Betel · Bíblia do Atalaia",
+  },
+  privacidade: {
+    path: "/privacidade",
+    title: "Privacidade — Bíblia do Atalaia",
+    description: "Política de privacidade do app Bíblia do Atalaia.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Privacidade",
+    snippet: "Como seus dados são tratados no app.",
+  },
+  termos: {
+    path: "/termos",
+    title: "Termos de Uso — Bíblia do Atalaia",
+    description: "Termos de uso do app Bíblia do Atalaia.",
+    kicker: "Bíblia do Atalaia",
+    headline: "Termos de Uso",
+    snippet: "As regras de uso do app Bíblia do Atalaia.",
+  },
+};
+
+/** Variantes do Perfil (?secao=) com título próprio. */
+export const PERFIL_SECOES: Record<string, string> = {
+  saved: "Versículos Salvos",
+  history: "Histórico de Leitura",
+  "verse-history": "Histórico de Versículos",
+  settings: "Configurações",
+  auth: "Entrar — Bíblia do Atalaia",
+};
+
+/** Nome exibido da pasta: último trecho do caminho da categoria. */
+export function pastaDisplayName(pasta: string): string {
+  const parts = cleanText(pasta).split("/").map((s) => s.trim()).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "Biblioteca de Estudos";
+}
+
+export function estudosCountText(n: number): string {
+  return n === 1 ? "1 estudo" : `${n} estudos`;
 }
 
 // === PURE-END ===
@@ -502,10 +665,11 @@ async function capituloPreview(
     // /biblia sem livro: preview da seção Bíblia (não é erro).
     return {
       ...base,
-      title: "Bíblia — Bíblia do Atalaia",
-      ogTitle: "Bíblia — Bíblia do Atalaia",
-      description:
-        "Leia a Bíblia online e offline, livro, capítulo e versículo, na Bíblia do Atalaia.",
+      title: SECTIONS.biblia.title,
+      ogTitle: SECTIONS.biblia.title,
+      description: SECTIONS.biblia.description,
+      image: `${FUNC_ORIGIN}/preview/img/secao/biblia.png`,
+      imageType: "image/png",
       found: true,
     };
   }
@@ -515,6 +679,8 @@ async function capituloPreview(
       title: `${book.name} — Bíblia do Atalaia`,
       ogTitle: `${book.name} — Bíblia do Atalaia`,
       description: `Leia ${book.name} (${book.chapters} capítulo${book.chapters === 1 ? "" : "s"}) na Bíblia do Atalaia.`,
+      image: `${FUNC_ORIGIN}/preview/img/secao/biblia.png`,
+      imageType: "image/png",
       found: true,
     };
   }
@@ -555,6 +721,88 @@ async function capituloPreview(
     imageHeight: 630,
     kicker: "Bíblia do Atalaia",
     sub: highlighted.length ? `${book.name} ${chapter} · NVI` : "NVI",
+    found: true,
+  };
+}
+
+
+// ---------- seções e certificado (fatia 7) ----------
+
+function sectionPreview(key: string, params: URLSearchParams): PreviewData {
+  // Variantes que já existem na URL do app ganham título próprio.
+  if (key === "inicio" && params.get("tab") === "comunidade") key = "comunidade";
+  const def = SECTIONS[key];
+  if (!def) return genericPreview(APP_ORIGIN, "Bíblia do Atalaia");
+  let title = def.title;
+  let url = `${APP_ORIGIN}${def.path}`;
+  if (key === "perfil") {
+    const secao = params.get("secao") ?? "";
+    if (PERFIL_SECOES[secao]) {
+      title = `${PERFIL_SECOES[secao]} — Bíblia do Atalaia`;
+      url = `${APP_ORIGIN}/perfil?secao=${encodeURIComponent(secao)}`;
+    }
+  }
+  return {
+    title,
+    ogTitle: title,
+    description: def.description,
+    url,
+    image: `${FUNC_ORIGIN}/preview/img/secao/${key}.png`,
+    imageWidth: 1200,
+    imageHeight: 630,
+    imageType: "image/png",
+    kicker: def.kicker,
+    found: true,
+  };
+}
+
+/** Certificado: preview genérico do ministério, NUNCA dado pessoal
+ *  (o código da URL não é consultado nem exibido no OG). */
+function certificadoPreview(): PreviewData {
+  return sectionPreview("certificado", new URLSearchParams());
+}
+
+async function bibliotecaPreview(
+  params: URLSearchParams,
+): Promise<PreviewData> {
+  const pasta = cleanText(params.get("pasta") ?? "");
+  if (!pasta) return sectionPreview("biblioteca", params);
+  const nome = pastaDisplayName(pasta);
+  const url =
+    `${APP_ORIGIN}/estudos/revistas?pasta=${encodeURIComponent(pasta)}`;
+  // Contagem de estudos da pasta (categoria exata ou subpasta dela;
+  // "Todas as Parábolas" é pasta virtual sobre a categoria-mãe).
+  let count: number | null = null;
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from("admin_revistas")
+      .select("category")
+      .eq("is_active", true);
+    if (!error && data) {
+      const raiz = pasta === "Todas as Parábolas"
+        ? "Parábolas de Jesus"
+        : pasta;
+      count = data.filter((r: { category: string | null }) => {
+        const cat = cleanText(String(r.category ?? ""));
+        return cat === raiz || cat.startsWith(`${raiz}/`);
+      }).length;
+    }
+  } catch {
+    // sem contagem o preview da pasta continua próprio
+  }
+  return {
+    title: `${nome} — Biblioteca de Estudos`,
+    ogTitle: nome,
+    description: count !== null
+      ? `${estudosCountText(count)} na Biblioteca de Estudos do Ministério Atalaias de Betel, com PDF e áudio.`
+      : "Estudos na Biblioteca de Estudos do Ministério Atalaias de Betel, com PDF e áudio.",
+    url,
+    image: `${FUNC_ORIGIN}/preview/img/pasta/${encodeURIComponent(pasta)}.png`,
+    imageWidth: 1200,
+    imageHeight: 630,
+    imageType: "image/png",
+    kicker: "Biblioteca de Estudos",
+    sub: count !== null ? estudosCountText(count) : undefined,
     found: true,
   };
 }
@@ -761,6 +1009,28 @@ async function imageResponse(
         footer: "Biblioteca de Estudos · Ministério Atalaias de Betel",
       });
     }
+    if (kind === "secao") {
+      const def = SECTIONS[id];
+      if (!def) return new Response("Not Found", { status: 404 });
+      return await renderCardPng({
+        kicker: def.kicker,
+        headline: def.headline,
+        snippet: def.snippet,
+        footer: "Bíblia do Atalaia · Ministério Atalaias de Betel",
+      });
+    }
+    if (kind === "pasta") {
+      const pasta = cleanText(decodeURIComponent(id)).slice(0, 120);
+      if (!pasta) return new Response("Not Found", { status: 404 });
+      return await renderCardPng({
+        kicker: "Biblioteca de Estudos",
+        headline: pastaDisplayName(pasta),
+        snippet: pasta.includes("/")
+          ? pasta.split("/").slice(0, -1).join(" · ")
+          : "Acervo do Ministério Atalaias de Betel",
+        footer: "Biblioteca de Estudos · Bíblia do Atalaia",
+      });
+    }
     if (kind === "harpa") {
       const number = Number(id);
       const hino = Number.isInteger(number)
@@ -877,6 +1147,12 @@ Deno.serve(async (req) => {
       preview = await canticoPreview(Number(rawId));
     } else if (kind === "biblia") {
       preview = await capituloPreview(url.searchParams);
+    } else if (kind === "secao" && rawId) {
+      preview = sectionPreview(decodeURIComponent(rawId), url.searchParams);
+    } else if (kind === "biblioteca") {
+      preview = await bibliotecaPreview(url.searchParams);
+    } else if (kind === "certificado") {
+      preview = certificadoPreview();
     } else {
       preview = genericPreview(APP_ORIGIN, "Bíblia do Atalaia");
     }

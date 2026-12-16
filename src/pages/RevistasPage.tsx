@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,18 +12,46 @@ import RevistaReader, { PDFJS_LIB_URL, PDFJS_WORKER_URL } from "@/components/Rev
 import EstudoAudioPlayer from "@/components/EstudoAudioPlayer";
 import ShareMenu from "@/components/ShareMenu";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { useBackHandler } from "@/hooks/useBackHandler";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import {
+  parseBibliotecaStep,
+  serializeBibliotecaStep,
+  seedChainForEstudo,
+  seedChainForPasta,
+  pastaStep,
+  estudoStep,
+  categoriasStep,
+} from "@/lib/bibliotecaSteps";
 
 const RevistasPage = () => {
-  const [selectedRevista, setSelectedRevista] = useState<any>(null);
-  const [selectedAula, setSelectedAula] = useState<any>(null);
-  const [readerOpen, setReaderOpen] = useState(false);
   const [shareText, setShareText] = useState("");
   const [showShareMenu, setShowShareMenu] = useState(false);
-  const [searchParams] = useSearchParams();
-  const deepLinkHandled = useRef(false);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [openAulaId, setOpenAulaId] = useState<string | null>(null);
   const { isAdmin } = useIsAdmin();
   const queryClient = useQueryClient();
+
+  // Navegação como app: pastas -> subpastas/Todas -> estudo -> leitor são
+  // passos de histórico com URL (?pasta=, ?estudo=, &leitor=1). Avançar
+  // empilha, voltar (sistema ou botão interno) anda exatamente um passo.
+  const { step, go, goChain, seed, replace, back, locationState } = useStepHistory({
+    parse: parseBibliotecaStep,
+    serialize: serializeBibliotecaStep,
+  });
+  const selectedCategory =
+    step.kind === "pasta" ? step.pasta : step.kind === "estudo" ? step.pasta : null;
+
+  // Diálogo de lição aberto: o voltar fecha o diálogo antes de sair do estudo.
+  useBackHandler(openAulaId !== null, () => setOpenAulaId(null));
+
+  // Passo da primeira renderização + tamanho do histórico na entrada:
+  // servem para semear a pilha só de quem caiu direto num passo fundo
+  // (deep-link /e/<slug> ou URL copiada), nunca de quem navegou por dentro.
+  const initialStepRef = useRef(step);
+  const enteredFreshRef = useRef(
+    typeof window !== "undefined" && window.history.length <= 1,
+  );
+  const seededRef = useRef(false);
 
   // Compartilhar estudo com link curto /e/<slug>, no padrão dos versículos (/v/).
   const handleShareEstudo = async (estudo: any) => {
@@ -118,7 +145,9 @@ const RevistasPage = () => {
         .eq("id", estudo.id);
       if (error) { toast.error("Erro ao remover o destaque"); return; }
       toast.success("Destaque removido — a Biblioteca fica sem estudo em destaque");
-      setSelectedRevista({ ...estudo, is_featured: false });
+      queryClient.setQueryData(["revistas-ativas"], (old: any) =>
+        Array.isArray(old) ? old.map((r: any) => (r.id === estudo.id ? { ...r, is_featured: false } : r)) : old,
+      );
       queryClient.invalidateQueries({ queryKey: ["revistas-ativas"] });
       return;
     }
@@ -135,7 +164,11 @@ const RevistasPage = () => {
       .eq("id", estudo.id);
     if (error) { toast.error("Erro ao definir o destaque"); return; }
     toast.success(`"${estudo.title}" agora é o estudo em destaque`);
-    setSelectedRevista({ ...estudo, is_featured: true });
+    queryClient.setQueryData(["revistas-ativas"], (old: any) =>
+      Array.isArray(old)
+        ? old.map((r: any) => ({ ...r, is_featured: r.id === estudo.id }))
+        : old,
+    );
     queryClient.invalidateQueries({ queryKey: ["revistas-ativas"] });
   };
 
@@ -152,7 +185,14 @@ const RevistasPage = () => {
     },
   });
 
-  const { data: aulas, isLoading: isLoadingAulas } = useQuery({
+  // Estudo e leitor derivados do passo da URL (recarregar reabre no passo).
+  const selectedRevista =
+    step.kind === "estudo"
+      ? (revistas || []).find((r: any) => r.id === step.estudoId) || null
+      : null;
+  const readerOpen = step.kind === "estudo" && step.leitor && !!selectedRevista?.pdf_url;
+
+  const { data: aulas } = useQuery({
     queryKey: ["revistas-aulas", selectedRevista?.id],
     queryFn: async () => {
       if (!selectedRevista?.id) return [];
@@ -185,18 +225,41 @@ const RevistasPage = () => {
       .catch(() => {});
   }, [revistas]);
 
-  // Deep-link ?estudo=<id> (vindo do link curto /e/<slug>): abre o estudo
-  // direto no leitor assim que a lista carregar.
+  // Deep-link (link curto /e/<slug> ou URL copiada de um passo fundo):
+  // semeia a pilha pai->filho para cada voltar andar um passo —
+  // leitor -> estudo -> subpasta do tema -> subpastas -> categorias —
+  // em vez de sair da Biblioteca. Quem navegou por dentro já tem a
+  // pilha real e não é semeado; recarregar também não (a entrada
+  // semeada carrega __stepSeeded e o histórico sobrevive ao reload).
   useEffect(() => {
-    if (deepLinkHandled.current || !revistas || revistas.length === 0) return;
-    const estudoId = searchParams.get("estudo");
-    if (!estudoId) return;
-    const estudo = revistas.find((r: any) => r.id === estudoId);
-    if (!estudo) return;
-    deepLinkHandled.current = true;
-    setSelectedRevista(estudo);
-    if (estudo.pdf_url) setReaderOpen(true);
-  }, [revistas, searchParams]);
+    if (seededRef.current || !revistas || revistas.length === 0) return;
+    if (serializeBibliotecaStep(step) !== serializeBibliotecaStep(initialStepRef.current)) return;
+    if (step.kind === "categorias") return;
+    const fromDeepLink = locationState?.seedBiblioteca === true;
+    if (!fromDeepLink && !enteredFreshRef.current) return;
+    if (locationState?.__stepSeeded) return;
+
+    if (step.kind === "estudo") {
+      const estudo = revistas.find((r: any) => r.id === step.estudoId);
+      if (!estudo) return;
+      seededRef.current = true;
+      seed(seedChainForEstudo(categoryOf(estudo), estudo.id, step.leitor && !!estudo.pdf_url));
+    } else {
+      seededRef.current = true;
+      seed(seedChainForPasta(step.pasta));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revistas, step, locationState]);
+
+  // URL de estudo que não existe mais: volta para as categorias sem
+  // empilhar passo morto no histórico.
+  useEffect(() => {
+    if (step.kind !== "estudo" || !revistas || revistas.length === 0) return;
+    if (!revistas.some((r: any) => r.id === step.estudoId)) {
+      replace(categoriasStep());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revistas, step]);
 
   const todasCategorias: string[] = [];
   (revistas || []).forEach((r: any) => {
@@ -280,7 +343,7 @@ const RevistasPage = () => {
                     <p className="text-sm text-zinc-100 line-clamp-3 mb-4">{featured.description}</p>
                     <div className="flex flex-wrap gap-2">
                       <Button
-                        onClick={() => { setSelectedRevista(featured); if (featured.pdf_url) setReaderOpen(true); }}
+                        onClick={() => goChain(featured.pdf_url ? [estudoStep(null, featured.id, false), estudoStep(null, featured.id, true)] : [estudoStep(null, featured.id, false)])}
                         className="h-10 px-4 rounded-xl bg-amber-400 text-zinc-950 font-bold text-sm hover:bg-amber-300"
                       >
                         <BookOpen className="w-4 h-4 mr-2" /> Abrir estudo
@@ -301,7 +364,7 @@ const RevistasPage = () => {
             {mostrandoPastas ? (
               <div>
                 {selectedCategory && (
-                  <button onClick={() => setSelectedCategory(null)} className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3">
+                  <button onClick={back} className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3">
                     <ChevronLeft className="w-4 h-4" /> Categorias
                   </button>
                 )}
@@ -313,7 +376,7 @@ const RevistasPage = () => {
                     return (
                       <button
                         key={categoria}
-                        onClick={() => setSelectedCategory(categoria)}
+                        onClick={() => go(pastaStep(categoria))}
                         className="relative overflow-hidden rounded-3xl bg-dark-card border border-amber-400/25 text-left hover:border-amber-400/50 transition-colors"
                       >
                         {capa && (
@@ -335,7 +398,7 @@ const RevistasPage = () => {
             ) : (
               <div>
                 <button
-                  onClick={() => setSelectedCategory(selectedCategory === TODAS_AS_PARABOLAS ? "Parábolas de Jesus" : selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : null)}
+                  onClick={back}
                   className="flex items-center gap-1 text-sm font-bold text-amber-300 mb-3"
                 >
                   <ChevronLeft className="w-4 h-4" /> {selectedCategory === TODAS_AS_PARABOLAS ? "Parábolas de Jesus" : selectedCategory?.includes("/") ? selectedCategory.split("/")[0].trim() : "Categorias"}
@@ -348,7 +411,7 @@ const RevistasPage = () => {
             {filteredRevistas.map((revista: any) => (
               <div
                 key={revista.id}
-                onClick={() => setSelectedRevista(revista)}
+                onClick={() => go(estudoStep(selectedCategory, revista.id, false))}
                 className="flex items-center gap-4 bg-dark-card p-4 rounded-2xl text-left hover:bg-dark-card-hover transition-colors group cursor-pointer"
               >
                 {revista.image_url ? (
@@ -402,9 +465,9 @@ const RevistasPage = () => {
             <Button 
               variant="ghost" 
               className="mb-6 -ml-2 text-dark-muted hover:text-foreground"
-              onClick={() => setSelectedRevista(null)}
+              onClick={back}
             >
-              ← Voltar para a Biblioteca
+              ← Voltar
             </Button>
 
             <div className="mb-8">
@@ -413,7 +476,7 @@ const RevistasPage = () => {
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 {selectedRevista.pdf_url && (
                   <Button
-                    onClick={() => setReaderOpen(true)}
+                    onClick={() => step.kind === "estudo" && go(estudoStep(step.pasta, selectedRevista.id, true))}
                     className="h-11 px-5 rounded-xl bg-amber-400 text-zinc-950 font-bold text-sm hover:bg-amber-300 shadow-[0_8px_24px_-10px_rgba(251,191,36,0.7)]"
                   >
                     <BookOpen className="w-4 h-4 mr-2" /> Abrir estudo
@@ -453,7 +516,7 @@ const RevistasPage = () => {
 
             <RevistaReader
               open={readerOpen}
-              onClose={() => setReaderOpen(false)}
+              onClose={back}
               pdfUrl={selectedRevista.pdf_url}
               title={selectedRevista.title}
               revistaId={selectedRevista.id}
@@ -462,14 +525,17 @@ const RevistasPage = () => {
               youtubeUrl={selectedRevista.youtube_url}
             />
 
-            {isLoadingAulas ? (
-              <div className="flex justify-center py-10">
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-              </div>
-            ) : aulas && aulas.length > 0 ? (
+            {/* Lições só aparecem se o estudo tiver aulas de verdade.
+                Estudo da Biblioteca é PDF + player: sem aulas, nada é
+                renderizado (nem aviso, nem spinner). */}
+            {aulas && aulas.length > 0 ? (
               <div className="grid gap-3">
                 {aulas?.map((aula) => (
-                  <Dialog key={aula.id}>
+                  <Dialog
+                    key={aula.id}
+                    open={openAulaId === aula.id}
+                    onOpenChange={(v) => setOpenAulaId(v ? aula.id : null)}
+                  >
                     <DialogTrigger asChild>
                       <button className="flex items-center justify-between bg-dark-card p-4 rounded-xl text-left hover:bg-dark-card-hover transition-colors group">
                         <div className="flex items-center gap-4">
@@ -610,15 +676,7 @@ const RevistasPage = () => {
                   </Dialog>
                 ))}
               </div>
-            ) : (
-              <div className="flex flex-col items-center text-center py-12 px-6">
-                <div className="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center mb-4">
-                  <BookOpen className="w-6 h-6 text-amber-600 dark:text-amber-400" />
-                </div>
-                <p className="font-semibold mb-1">Nenhuma lição neste estudo ainda</p>
-                <p className="text-sm text-dark-muted">As lições aparecem aqui quando forem publicadas.</p>
-              </div>
-            )}
+            ) : null}
           </div>
         )}
       </div>

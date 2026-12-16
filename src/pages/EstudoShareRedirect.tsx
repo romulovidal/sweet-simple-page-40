@@ -29,7 +29,7 @@ const EstudoShareRedirect = () => {
     (async () => {
       const { data, error: qerr } = await supabase
         .from("admin_revistas")
-        .select("id, title, description, image_url")
+        .select("id, title, description, image_url, category, pdf_url")
         .eq("is_active", true);
 
       if (cancelled) return;
@@ -47,9 +47,15 @@ const EstudoShareRedirect = () => {
 
       // Delay redirect to allow meta tags to be read by simple crawlers
       // though Helmet works best for JS-enabled ones.
+      // Abre direto no leitor (como antes) e marca seedBiblioteca: a
+      // Biblioteca semeia a pilha categorias -> pasta -> subpasta ->
+      // estudo -> leitor, para cada voltar andar um passo.
       timer = setTimeout(() => {
         if (!cancelled) {
-          navigate(`/estudos/revistas?estudo=${found.id}`, { replace: true });
+          navigate(
+            `/estudos/revistas?estudo=${found.id}${found.pdf_url ? "&leitor=1" : ""}`,
+            { replace: true, state: { seedBiblioteca: true } },
+          );
         }
       }, 500);
     })();

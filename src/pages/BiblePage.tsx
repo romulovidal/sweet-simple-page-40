@@ -1344,16 +1344,6 @@ const BiblePage = () => {
           </button>
         </header>
         <div className="px-5 max-w-4xl mx-auto">
-          <button
-            onClick={() =>
-              go(readingStep(selectedBook.apiAbbrev, selectedChapter, 1), {
-                __stepSeeded: true,
-              })
-            }
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-400 text-zinc-950 font-bold text-sm py-3.5 mb-4 active:scale-[0.99] transition"
-          >
-            <BookOpen className="w-4 h-4" /> Ler o capítulo inteiro
-          </button>
           {loading && (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-8 h-8 animate-spin text-primary" />

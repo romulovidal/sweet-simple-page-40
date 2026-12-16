@@ -25,6 +25,62 @@
       "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblia"
     },
     {
+      "source": "/",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/inicio"
+    },
+    {
+      "source": "/harpa",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/harpa"
+    },
+    {
+      "source": "/canticos",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/canticos"
+    },
+    {
+      "source": "/estudos/revistas",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblioteca"
+    },
+    {
+      "source": "/planos",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/planos"
+    },
+    {
+      "source": "/descubra",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/descubra"
+    },
+    {
+      "source": "/perfil",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/perfil"
+    },
+    {
+      "source": "/batismo",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo"
+    },
+    {
+      "source": "/batismo/curso",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo"
+    },
+    {
+      "source": "/manual",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/manual"
+    },
+    {
+      "source": "/validar-certificado",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado"
+    },
+    {
+      "source": "/certificado/:codigo",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado"
+    },
+    {
+      "source": "/privacidade",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/privacidade"
+    },
+    {
+      "source": "/termos",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/termos"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

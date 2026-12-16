@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
  import { Search, Loader2, Play, Heart, BookOpen, FileText, Megaphone, MessageCircleQuestion } from "lucide-react";
 import AIDevotional from "@/components/ai/AIDevotional";
  import { useAppFeatures } from "@/hooks/useAppFeatures";
@@ -17,6 +17,14 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { readJsonStorage, writeJsonStorage } from "@/lib/localData";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import {
+  parseInicioStep,
+  serializeInicioStep,
+  seedChainForInicioStep,
+  comunidadeStep,
+  type InicioStep,
+} from "@/lib/inicioSteps";
 
 type AdminPost = Database["public"]["Tables"]["admin_posts"]["Row"];
 
@@ -28,29 +36,64 @@ const HomePage = () => {
   const navigate = useNavigate();
    const { features: appFeatures } = useAppFeatures();
    const { features: aiFeatures } = useAIFeatures();
-  const [activeTab, setActiveTab] = useState<"hoje" | "comunidade">(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("tab") === "comunidade") return "comunidade";
-    }
-    return "hoje";
-  });
+  // Abas como passos com URL (fatia 5): Hoje é a raiz (/), Comunidade
+  // é um passo acima (/?tab=comunidade). Tocar em Comunidade empilha,
+  // voltar cai no Hoje; tocar em Hoje estando na Comunidade é o mesmo
+  // gesto de voltar.
+  const { step, go, seed, back, locationState } =
+    useStepHistory<InicioStep>({
+      parse: parseInicioStep,
+      serialize: serializeInicioStep,
+    });
+  const activeTab: "hoje" | "comunidade" =
+    step.kind === "comunidade" ? "comunidade" : "hoje";
 
-  // Reage a mudanças de URL (ex: clique em notificação push abrindo /?tab=comunidade
-  // enquanto o app já está aberto)
+  // Entrada direta pela Comunidade (link de push /?tab=comunidade)
+  // semeia [Hoje, Comunidade]: o primeiro voltar cai no Hoje.
+  const seededRef = useRef(false);
+  const initialStepRef = useRef(step);
   useEffect(() => {
-    const syncTabFromUrl = () => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+    if (locationState?.__stepSeeded) return;
+    if (initialStepRef.current.kind === "comunidade") {
+      seed(seedChainForInicioStep(initialStepRef.current));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Push abrindo /?tab=comunidade com o app já aberto pode mexer na URL
+  // por fora do roteador (popstate sem o nosso marcador): formaliza
+  // como passo empilhado. Entradas nossas carregam __homeTab e o
+  // roteador já sincroniza a aba sozinho.
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  useEffect(() => {
+    const syncTabFromUrl = (event: PopStateEvent) => {
+      const state = event.state as
+        | { __homeTab?: boolean; __stepSeeded?: boolean }
+        | null;
+      if (state?.__homeTab || state?.__stepSeeded) return;
       const params = new URLSearchParams(window.location.search);
-      if (params.get("tab") === "comunidade") {
-        setActiveTab("comunidade");
-        const url = new URL(window.location.href);
-        url.searchParams.delete("tab");
-        window.history.replaceState({}, "", url.pathname + (url.search || ""));
+      if (
+        params.get("tab") === "comunidade" &&
+        activeTabRef.current === "hoje"
+      ) {
+        go(comunidadeStep(), { __homeTab: true });
       }
     };
     window.addEventListener("popstate", syncTabFromUrl);
     return () => window.removeEventListener("popstate", syncTabFromUrl);
-  }, []);
+  }, [go]);
+
+  const handleTabClick = (tab: "hoje" | "comunidade") => {
+    if (tab === activeTab) return;
+    if (tab === "comunidade") {
+      go(comunidadeStep(), { __homeTab: true });
+    } else {
+      back();
+    }
+  };
   const [streak] = useLocalStorage<StreakData>("streak", { current: 0, lastDate: "", history: [] });
   const [progress] = useLocalStorage<ReadingProgress | null>("reading-progress", null);
 
@@ -257,7 +300,7 @@ const HomePage = () => {
           <button
             key={tab}
             data-tour={tab === "comunidade" ? "home-tab-comunidade" : undefined}
-            onClick={() => setActiveTab(tab)}
+            onClick={() => handleTabClick(tab)}
             className={`pb-3 text-sm font-semibold capitalize transition-colors ${
               activeTab === tab
                 ? "text-[hsl(var(--dark-text))] border-b-2 border-[hsl(var(--dark-text))]"

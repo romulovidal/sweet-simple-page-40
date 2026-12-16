@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   BookmarkCheck, BookOpenText, ChevronRight, Clock3, Compass,
@@ -18,6 +18,15 @@ import LGPDTermsDialog from "@/components/LGPDTermsDialog";
 import ReadingGoals from "@/components/ReadingGoals";
 import { useAppFeatures } from "@/hooks/useAppFeatures";
 import PageHead from "@/components/PageHead";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import {
+  parsePerfilStep,
+  serializePerfilStep,
+  seedChainForPerfilStep,
+  overviewPerfilStep,
+  secaoPerfilStep,
+  type PerfilStep,
+} from "@/lib/perfilSteps";
 
 interface PlanProgress {
   planId: string;
@@ -37,10 +46,53 @@ const ProfilePage = () => {
   const [progress, setProgress] = useLocalStorage<ReadingProgress | null>("reading-progress", null);
   const [planProgress] = useLocalStorage<PlanProgress[]>("plan-progress", []);
   const [verseHistory] = useLocalStorage<DailyVerseEntry[]>("daily-verse-history", []);
-  const [view, setView] = useState<ProfileView>("overview");
+  // Navegação por passos com URL (fatia 5): visão geral -> seção
+  // (?secao=...), cadastro acima do login (?secao=auth&modo=cadastro).
+  // Voltar cai um passo; botão interno é o mesmo gesto.
+  const { step, go, replace, seed, back, locationState } =
+    useStepHistory<PerfilStep>({
+      parse: parsePerfilStep,
+      serialize: serializePerfilStep,
+    });
+  const view: ProfileView =
+    step.kind === "secao" ? step.secao : "overview";
 
-  // Auth state
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  // Deep-link numa seção semeia a visão geral atrás (auth não semeia:
+  // login é a raiz de quem está deslogado).
+  const seededRef = useRef(false);
+  const initialStepRef = useRef(step);
+  useEffect(() => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+    if (locationState?.__stepSeeded) return;
+    const initial = initialStepRef.current;
+    if (initial.kind === "secao") {
+      seed(seedChainForPerfilStep(initial));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auth state — o modo (login/cadastro) vive no passo da URL.
+  const authMode: "login" | "signup" =
+    step.kind === "secao" && step.secao === "auth" && step.modo === "cadastro"
+      ? "signup"
+      : "login";
+  const setAuthMode = (mode: "login" | "signup") => {
+    if (mode === "signup") {
+      go(secaoPerfilStep("auth", "cadastro"));
+    } else {
+      // Voltar do cadastro para o login é um passo atrás, não um push.
+      back();
+    }
+  };
+  // Quem já está logado não fica na tela de login: /perfil?secao=auth
+  // vira a visão geral sem empilhar.
+  useEffect(() => {
+    if (user && step.kind === "secao" && step.secao === "auth") {
+      replace(overviewPerfilStep());
+    }
+  }, [user, step, replace]);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -163,7 +215,7 @@ const ProfilePage = () => {
     if (key === "manual") {
       navigate("/manual");
     } else {
-      setView(key as ProfileView);
+      go(secaoPerfilStep(key as Exclude<ProfileView, "overview">));
     }
   };
 
@@ -243,7 +295,14 @@ const ProfilePage = () => {
         if (error) throw error;
         toast.success("Login realizado com sucesso!");
       }
-      setView("overview");
+      // Login não fica na pilha: replace para a visão geral — exceto
+      // quando a pessoa caiu direto numa seção (deep-link), que é o
+      // destino dela depois de entrar.
+      if (step.kind === "secao" && step.secao !== "auth") {
+        // mantém a seção; ela renderiza agora que há usuário
+      } else {
+        replace(overviewPerfilStep());
+      }
     } catch (err: any) {
       toast.error(err.message || "Erro na autenticação");
     } finally {
@@ -257,7 +316,8 @@ const ProfilePage = () => {
   const handleSignOut = async () => {
     await signOut();
     toast.success("Você saiu da conta.");
-    setView("overview");
+    // Replace: voltar não retorna para a seção de onde saiu.
+    replace(overviewPerfilStep());
   };
 
   const handleDeleteAccount = async () => {
@@ -404,7 +464,7 @@ const ProfilePage = () => {
     return (
       <div className="pb-20 min-h-screen max-w-6xl mx-auto">
         <header className="px-5 pt-12 pb-6 flex items-center gap-3 max-w-2xl mx-auto lg:pt-8">
-          <button onClick={() => setView("overview")} className="text-primary text-sm font-semibold">← Voltar</button>
+          <button onClick={() => back()} className="text-primary text-sm font-semibold">← Voltar</button>
           <h1 className="text-lg font-bold">Versículos do Dia</h1>
         </header>
         <div className="px-5 space-y-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
@@ -430,7 +490,7 @@ const ProfilePage = () => {
     return (
       <div className="pb-20 min-h-screen max-w-6xl mx-auto">
         <header className="px-5 pt-12 pb-6 flex items-center gap-3 max-w-2xl mx-auto lg:pt-8">
-          <button onClick={() => setView("overview")} className="text-primary text-sm font-semibold">← Voltar</button>
+          <button onClick={() => back()} className="text-primary text-sm font-semibold">← Voltar</button>
           <h1 className="text-lg font-bold">Versículos Salvos</h1>
         </header>
         <div className="px-5 space-y-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -457,7 +517,7 @@ const ProfilePage = () => {
     return (
       <div className="pb-20 min-h-screen">
         <header className="px-5 pt-12 pb-6 flex items-center gap-3">
-          <button onClick={() => setView("overview")} className="text-primary text-sm font-semibold">← Voltar</button>
+          <button onClick={() => back()} className="text-primary text-sm font-semibold">← Voltar</button>
           <h1 className="text-lg font-bold">Histórico de Leitura</h1>
         </header>
         <div className="px-5 space-y-4 max-w-4xl mx-auto">
@@ -490,7 +550,7 @@ const ProfilePage = () => {
     return (
       <div className="pb-20 min-h-screen max-w-4xl mx-auto">
         <header className="px-5 pt-12 pb-6 flex items-center gap-3 max-w-2xl mx-auto">
-          <button onClick={() => setView("overview")} className="text-primary text-sm font-semibold">← Voltar</button>
+          <button onClick={() => back()} className="text-primary text-sm font-semibold">← Voltar</button>
           <h1 className="text-lg font-bold">Configurações</h1>
         </header>
         <div className="px-5 space-y-3 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl mx-auto">
@@ -522,7 +582,7 @@ const ProfilePage = () => {
             <p className="text-xs text-dark-muted mt-1">Retomar exatamente de onde você parou.</p>
           </button>
           <button
-            onClick={() => { triggerAppTour(); toast.success("Tour reiniciado!"); setView("overview"); }}
+            onClick={() => { triggerAppTour(); toast.success("Tour reiniciado!"); replace(overviewPerfilStep()); }}
             className="w-full bg-dark-card rounded-xl p-4 text-left active:bg-dark-card-hover transition-colors flex items-center gap-3"
           >
             <GraduationCap className="w-5 h-5 text-primary" />

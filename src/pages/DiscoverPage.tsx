@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
-import { Loader2, Search, Sparkles } from "lucide-react";
+import { Loader2, Search, Sparkles, X } from "lucide-react";
 import { searchVerses } from "@/services/bibleApi";
 import { getSmartBibleMatches, normalizeSearchText, parseBibleReference, resolveBookAbbrev } from "@/lib/bibleSearch";
 import { useAppFeatures } from "@/hooks/useAppFeatures";
@@ -9,6 +9,7 @@ import AskBible from "@/components/AskBible";
 import StudyHub from "@/components/study/StudyHub";
 import PageHead from "@/components/PageHead";
 import { trackEvent } from "@/lib/analytics";
+import { useBackHandler } from "@/hooks/useBackHandler";
 type DiscoverResult = {
   id: string;
   type: "referencia" | "tema" | "versiculo" | "ai-sugestao";
@@ -232,6 +233,19 @@ const DiscoverPage = () => {
     setSearch(query);
   };
 
+  const clearSearch = useCallback(() => {
+    latestRequest.current += 1;
+    setSearch("");
+    setResults([]);
+    setSearched(false);
+    setLoading(false);
+  }, []);
+
+  // Busca ativa é um passo (fatia 5, coerente com a Bíblia): voltar
+  // limpa a busca e cai no Explore, antes de sair da tela. Digitar não
+  // empilha passo por tecla — a sentinela entra quando a busca começa.
+  useBackHandler(search.trim().length > 0, clearSearch);
+
   return (
     <div className="pb-20 min-h-screen max-w-6xl mx-auto lg:px-8">
       <PageHead
@@ -257,8 +271,18 @@ const DiscoverPage = () => {
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Buscar na Bíblia..."
-            className="w-full bg-dark-card rounded-xl pl-10 pr-4 py-3 text-sm placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
+            className="w-full bg-dark-card rounded-xl pl-10 pr-10 py-3 text-sm placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={clearSearch}
+              aria-label="Limpar busca"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-dark-muted active:bg-dark-card-hover transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex gap-2 overflow-x-auto pt-3 -mx-5 px-5" data-tour="discover-prompts">

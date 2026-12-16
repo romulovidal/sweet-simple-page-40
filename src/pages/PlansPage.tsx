@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Droplets } from "lucide-react";
 import { useFontSize } from "@/hooks/useFontSize";
@@ -20,6 +20,18 @@ import { isRedLetterVerse } from "@/data/redLetterVerses";
 import { readJsonStorage, writeJsonStorage } from "@/lib/localData";
 import BibleEpigraph from "@/components/BibleEpigraph";
 import BibleVersionPicker from "@/components/BibleVersionPicker";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import { useBackHandler } from "@/hooks/useBackHandler";
+import {
+  parsePlanosStep,
+  serializePlanosStep,
+  seedChainForPlanosStep,
+  listaPlanosStep,
+  planoStep,
+  diaStep,
+  leituraStep,
+  type PlanosStep,
+} from "@/lib/planosSteps";
 
 interface PlanProgress {
   planId: string;
@@ -65,9 +77,40 @@ const PlansPage = () => {
   const [bibleVersion, setBibleVersion] = useLocalStorage<string>("bible-version", DEFAULT_VERSION_ID);
   const [showVersionPicker, setShowVersionPicker] = useState(false);
 
-  // Day reading state: which day is open, which reading index within that day
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
-  const [readingIndexInDay, setReadingIndexInDay] = useState(0);
+  // Navegação por passos com URL (fatia 5): lista -> plano -> dia ->
+  // leitura. A URL é a fonte da verdade; voltar anda um passo.
+  const { step, go, replace, seed, back, locationState } =
+    useStepHistory<PlanosStep>({
+      parse: parsePlanosStep,
+      serialize: serializePlanosStep,
+    });
+  const selectedDay =
+    step.kind === "dia" || step.kind === "leitura" ? step.dia : null;
+  const readingIndexInDay = step.kind === "leitura" ? step.leitura : 0;
+  // Plano efetivo: o da URL; na lista, o plano salvo (para progresso e
+  // para reabrir onde parou, como antes).
+  const effectivePlanId = step.kind === "lista" ? selectedPlan : step.planoId;
+
+  // Semeadura única na entrada: deep-link num passo fundo ganha a pilha
+  // lista -> plano -> dia -> leitura atrás; /planos sem parâmetro com
+  // plano salvo abre no plano (comportamento preservado), com a lista
+  // atrás para o voltar cair nela.
+  const seededRef = useRef(false);
+  const initialStepRef = useRef(step);
+  const initialSavedPlanRef = useRef(selectedPlan);
+  useEffect(() => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+    if (locationState?.__stepSeeded) return;
+    const initial = initialStepRef.current;
+    if (initial.kind !== "lista") {
+      seed(seedChainForPlanosStep(initial));
+    } else if (initialSavedPlanRef.current) {
+      seed(seedChainForPlanosStep(planoStep(initialSavedPlanRef.current)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [dayVerses, setDayVerses] = useState<BibleVerse[]>([]);
   const [dayEpigraphs, setDayEpigraphs] = useState<BibleChapterEpigraph[]>([]);
 
@@ -93,24 +136,24 @@ const PlansPage = () => {
   }, []);
 
   useEffect(() => {
-    if (!selectedPlan) {
+    if (!effectivePlanId) {
       setReadings([]);
       setLoadingVerses(false);
       return;
     }
 
-    const cachedReadings = readJsonStorage<DBReading[]>(planReadingsCacheKey(selectedPlan), []);
+    const cachedReadings = readJsonStorage<DBReading[]>(planReadingsCacheKey(effectivePlanId), []);
     setReadings(cachedReadings);
     setLoadingVerses(cachedReadings.length === 0);
 
     let cancelled = false;
 
-    supabase.from("admin_plan_readings").select("*").eq("plan_id", selectedPlan).order("day_number", { ascending: true })
+    supabase.from("admin_plan_readings").select("*").eq("plan_id", effectivePlanId).order("day_number", { ascending: true })
       .then(({ data, error }) => {
         if (cancelled || error || !data) return;
         const nextReadings = data as unknown as DBReading[];
         setReadings(nextReadings);
-        writeJsonStorage(planReadingsCacheKey(selectedPlan), nextReadings, false, "cache");
+        writeJsonStorage(planReadingsCacheKey(effectivePlanId), nextReadings, false, "cache");
       })
       .then(() => {
         if (!cancelled) setLoadingVerses(false);
@@ -121,7 +164,7 @@ const PlansPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlan]);
+  }, [effectivePlanId]);
 
   // Group readings by day_number
   const dayGroups = readings.reduce<Record<number, DBReading[]>>((acc, r) => {
@@ -131,14 +174,52 @@ const PlansPage = () => {
   }, {});
   const dayNumbers = Object.keys(dayGroups).map(Number).sort((a, b) => a - b);
 
-  const plan = selectedPlan ? plans.find((p) => p.id === selectedPlan) : null;
-  const progress = selectedPlan ? planProgress.find((p) => p.planId === selectedPlan) : null;
+  const plan = effectivePlanId ? plans.find((p) => p.id === effectivePlanId) : null;
+  const progress = effectivePlanId ? planProgress.find((p) => p.planId === effectivePlanId) : null;
+
+  // Plano aberto pela URL vira o plano salvo (preserva o comportamento
+  // de reabrir onde parou).
+  useEffect(() => {
+    if (step.kind !== "lista" && step.planoId !== selectedPlan) {
+      setSelectedPlan(step.planoId);
+    }
+  }, [step, selectedPlan, setSelectedPlan]);
+
+  // Passo inválido na URL (plano/dia/leitura que não existe) volta um
+  // nível sem empilhar passo morto, depois que os dados carregam.
+  useEffect(() => {
+    if (step.kind === "lista" || loading) return;
+    if (plans.length > 0 && !plans.some((p) => p.id === step.planoId)) {
+      replace(listaPlanosStep());
+      return;
+    }
+    // Só valida com leituras do próprio plano (evita corrida com a
+    // lista do plano anterior ainda em memória ao trocar de plano).
+    const readingsDoPlano =
+      readings.length > 0 && readings[0].plan_id === step.planoId;
+    if (
+      (step.kind === "dia" || step.kind === "leitura") &&
+      !loadingVerses &&
+      readingsDoPlano &&
+      !readings.some((r) => r.day_number === step.dia)
+    ) {
+      replace(planoStep(step.planoId));
+      return;
+    }
+    if (step.kind === "leitura" && readingsDoPlano) {
+      const total = readings.filter((r) => r.day_number === step.dia).length;
+      if (total > 0 && step.leitura >= total) {
+        replace(diaStep(step.planoId, step.dia));
+      }
+    }
+  }, [step, loading, loadingVerses, plans, readings, replace]);
 
   const startPlan = (planId: string) => {
     if (!planProgress.some((p) => p.planId === planId)) {
       setPlanProgress((prev) => [...prev, { planId, completedDays: [], startedAt: new Date().toISOString() }]);
     }
     setSelectedPlan(planId);
+    go(planoStep(planId));
   };
 
   const toggleDayComplete = (dayNum: number, e: React.MouseEvent) => {
@@ -146,7 +227,7 @@ const PlansPage = () => {
     const isCompleting = !progress?.completedDays.includes(dayNum);
     setPlanProgress((prev) =>
       prev.map((p) =>
-        p.planId === selectedPlan
+        p.planId === effectivePlanId
           ? { ...p, completedDays: p.completedDays.includes(dayNum) ? p.completedDays.filter((d) => d !== dayNum) : [...p.completedDays, dayNum] }
           : p
       )
@@ -185,39 +266,59 @@ const PlansPage = () => {
   }, [bibleVersion]);
 
   const openDay = (dayNum: number) => {
-    setSelectedDay(dayNum);
-    setReadingIndexInDay(0);
-    const dayReadings = dayGroups[dayNum];
-    if (dayReadings?.[0]) loadReadingVerses(dayReadings[0]);
+    if (!effectivePlanId) return;
+    go(diaStep(effectivePlanId, dayNum));
   };
 
+  const openReading = (index: number) => {
+    if (!effectivePlanId || selectedDay === null) return;
+    go(leituraStep(effectivePlanId, selectedDay, index));
+  };
+
+  // Carrega os versículos da leitura aberta (passo leitura), inclusive
+  // ao recarregar/deep-link e ao trocar de versão pelo seletor.
+  const currentReading =
+    step.kind === "leitura"
+      ? (dayGroups[step.dia] || []).find(
+          (r, index) => index === step.leitura && r.plan_id === step.planoId,
+        )
+      : undefined;
+  const currentReadingId = currentReading?.id;
+  useEffect(() => {
+    if (step.kind !== "leitura" || !currentReading) return;
+    void loadReadingVerses(currentReading);
+    // loadReadingVerses muda com a versão; recarregar ao trocar a versão
+    // é o comportamento esperado (o seletor também chama direto).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.kind, currentReadingId, bibleVersion]);
+
+  // Seletor de versão fecha no voltar, antes de sair da leitura.
+  useBackHandler(showVersionPicker, () => setShowVersionPicker(false));
+
   const handleNext = () => {
-    if (selectedDay === null) return;
-    const dayReadings = dayGroups[selectedDay] || [];
-    const nextIndex = readingIndexInDay + 1;
+    if (step.kind !== "leitura") return;
+    const dayReadings = dayGroups[step.dia] || [];
+    const nextIndex = step.leitura + 1;
     if (nextIndex < dayReadings.length) {
-      // Go to next reading within the same day
-      setReadingIndexInDay(nextIndex);
-      loadReadingVerses(dayReadings[nextIndex]);
+      // Próxima leitura do dia: replace no mesmo passo de leitura, para
+      // o voltar cair sempre no dia (sem desfazer leitura a leitura).
+      replace(leituraStep(step.planoId, step.dia, nextIndex));
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else {
-      // Last reading — mark day complete and go back
-      if (!progress?.completedDays.includes(selectedDay)) {
+      // Última leitura — marca o dia e volta um passo, para o dia.
+      if (!progress?.completedDays.includes(step.dia)) {
         setPlanProgress((prev) =>
-          prev.map((p) => p.planId === selectedPlan ? { ...p, completedDays: [...p.completedDays, selectedDay] } : p)
+          prev.map((p) => p.planId === effectivePlanId ? { ...p, completedDays: [...p.completedDays, step.dia] } : p)
         );
         toast.success("Dia concluído! ✅");
       }
-      setSelectedDay(null);
-      setDayVerses([]);
-      setDayEpigraphs([]);
-      setReadingIndexInDay(0);
+      back();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
   // Reading detail view
-  if (plan && selectedDay !== null) {
+  if (plan && step.kind === "leitura") {
     const dayReadings = dayGroups[selectedDay] || [];
     const reading = dayReadings[readingIndexInDay];
     const book = reading ? bibleBooks.find((b) => b.apiAbbrev === reading.book_abbrev) : null;
@@ -231,7 +332,7 @@ const PlansPage = () => {
     return (
     <div className="pb-20 min-h-screen max-w-6xl mx-auto lg:px-8">
       <header className="px-5 pt-12 pb-4 flex items-center gap-3 sticky top-0 bg-[hsl(var(--dark-bg))] z-10 w-full lg:pt-8">
-          <button onClick={() => { setSelectedDay(null); setDayVerses([]); setDayEpigraphs([]); setReadingIndexInDay(0); }}
+          <button onClick={() => back()} aria-label="Voltar para o dia"
             className="w-9 h-9 rounded-full bg-[hsl(var(--dark-card))] flex items-center justify-center">
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -317,15 +418,80 @@ const PlansPage = () => {
           onSelect={(versionId) => {
             setBibleVersion(versionId);
             setShowVersionPicker(false);
-            if (reading) loadReadingVerses(reading, versionId);
+            // O efeito da leitura recarrega na nova versão.
           }}
         />
       </div>
     );
   }
 
+  // Dia aberto — leituras do dia; tocar numa abre a leitura, voltar
+  // cai na lista de dias do plano.
+  if (plan && step.kind === "dia") {
+    const dayReadings = dayGroups[step.dia] || [];
+    const isComplete = progress?.completedDays.includes(step.dia);
+    return (
+      <div className="pb-20 min-h-screen max-w-4xl mx-auto">
+        <header className="px-5 pt-12 pb-4 flex items-center gap-3">
+          <button onClick={() => back()} aria-label="Voltar para os dias do plano"
+            className="w-9 h-9 rounded-full bg-[hsl(var(--dark-card))] flex items-center justify-center">
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div className="flex-1">
+            <h1 className="text-lg font-bold">Dia {String(step.dia).padStart(2, "0")}</h1>
+            <p className="text-xs text-[hsl(var(--dark-muted))]">
+              {plan.title} • {dayReadings.length} leitura{dayReadings.length !== 1 ? "s" : ""}
+              {isComplete ? " • ✓ Concluído" : ""}
+            </p>
+          </div>
+        </header>
+
+        {loadingVerses && readings.length === 0 ? (
+          <div className="flex items-center justify-center py-10">
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+          </div>
+        ) : dayReadings.length === 0 ? (
+          <p className="text-sm text-[hsl(var(--dark-muted))] text-center py-10 px-5">
+            Este dia ainda não tem leituras cadastradas.
+          </p>
+        ) : (
+          <div className="px-5 space-y-2">
+            {dayReadings.map((reading, index) => {
+              const book = bibleBooks.find((b) => b.apiAbbrev === reading.book_abbrev);
+              const verseRange = reading.verse_start
+                ? `:${reading.verse_start}${reading.verse_end ? `-${reading.verse_end}` : ""}`
+                : "";
+              return (
+                <button
+                  key={reading.id}
+                  onClick={() => openReading(index)}
+                  className="w-full flex items-center gap-3 bg-[hsl(var(--dark-card))] rounded-xl py-3.5 px-4 text-left active:bg-[hsl(var(--dark-card-hover))] transition-colors"
+                >
+                  <span className="w-8 h-8 rounded-full bg-primary/15 text-primary text-xs font-bold flex items-center justify-center flex-shrink-0">
+                    {index + 1}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold truncate">
+                      {reading.title || `${book?.name || reading.book_abbrev} ${reading.chapter}${verseRange}`}
+                    </span>
+                    {reading.title && (
+                      <span className="block text-xs text-[hsl(var(--dark-muted))]">
+                        {book?.name || reading.book_abbrev} {reading.chapter}{verseRange}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[hsl(var(--dark-muted))] flex-shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // Plan detail view — simplified day list
-  if (plan) {
+  if (plan && step.kind === "plano") {
     const completedDays = progress?.completedDays || [];
     const totalDays = plan.total_days || dayNumbers.length;
     const completedCount = completedDays.length;
@@ -334,7 +500,7 @@ const PlansPage = () => {
     return (
       <div className="pb-20 min-h-screen max-w-4xl mx-auto">
         <header className="px-5 pt-12 pb-4 flex items-center gap-3">
-          <button onClick={() => setSelectedPlan(null)}
+          <button onClick={() => back()} aria-label="Voltar para a lista de planos"
             className="w-9 h-9 rounded-full bg-[hsl(var(--dark-card))] flex items-center justify-center">
             <ChevronLeft className="w-5 h-5" />
           </button>

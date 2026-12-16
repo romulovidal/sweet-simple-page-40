@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { Database } from "@/integrations/supabase/types";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import BibleAtalaiaPlayer from "@/components/BibleAtalaiaPlayer";
+import { useBackHandler } from "@/hooks/useBackHandler";
 
 type AdminPost = Database["public"]["Tables"]["admin_posts"]["Row"];
 
@@ -37,6 +38,10 @@ interface Props {
 
 const PostPreviewDialog = ({ post, open, onOpenChange }: Props) => {
   const navigate = useNavigate();
+
+  // Voltar fecha o preview antes de sair do Início (fatia 5).
+  useBackHandler(open && !!post, () => onOpenChange(false));
+
   if (!post) return null;
 
   const Icon = iconFor(post.type);
@@ -48,8 +53,11 @@ const PostPreviewDialog = ({ post, open, onOpenChange }: Props) => {
       book: post.bible_reference.split(" ")[0].toLowerCase(),
       chapter: post.bible_reference.split(" ")[1]?.split(":")[0] || "1",
     });
-    onOpenChange(false);
+    // Navega antes de fechar: a sentinela do voltar fica abaixo da
+    // Bíblia na pilha, então o voltar de lá cai no Início sem o
+    // preview reabrir nem consumir um passo a mais.
     navigate(`/biblia?${params.toString()}`);
+    onOpenChange(false);
   };
 
   return (

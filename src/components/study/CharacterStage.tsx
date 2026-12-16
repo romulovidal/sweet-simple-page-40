@@ -117,10 +117,13 @@ const CharacterStage = ({
     }
   }, [open]);
 
-  useBackHandler(open, () => {
-    if (selectedId) setSelectedId(null);
-    else onOpenChange(false);
-  });
+  // Sentinela rearmada a cada nível (fatia 5): um handler para o
+  // personagem aberto e outro para a lista. Voltar do personagem cai
+  // na lista de personagens; voltar de novo fecha o palco — antes a
+  // sentinela única era consumida no primeiro voltar e o segundo
+  // saía da tela.
+  useBackHandler(open && !selectedId, () => onOpenChange(false));
+  useBackHandler(open && !!selectedId, () => setSelectedId(null));
 
   const filtered = useMemo(() => {
     const s = search.trim().toLowerCase();

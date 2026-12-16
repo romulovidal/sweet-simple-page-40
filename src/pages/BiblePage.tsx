@@ -1371,38 +1371,48 @@ const BiblePage = () => {
             </div>
           )}
           {!loading && !error && verses.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {verses.map((verse) => (
-                <button
-                  key={verse.number}
-                  onClick={() =>
-                    go(
-                      readingStep(selectedBook.apiAbbrev, selectedChapter, verse.number),
-                      { __stepSeeded: true },
-                    )
-                  }
-                  className={`flex items-start gap-3 rounded-2xl bg-dark-card px-4 py-3 text-left active:bg-primary active:text-primary-foreground transition-colors ${
-                    lastReadVerse === verse.number
-                      ? "ring-1 ring-amber-400/60"
-                      : ""
-                  }`}
-                >
-                  <span className="font-bold text-sm text-amber-700 dark:text-amber-400 min-w-7 shrink-0">
-                    {verse.number}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm leading-snug line-clamp-2">
-                      {verse.text}
-                    </span>
-                    {lastReadVerse === verse.number && (
-                      <span className="block text-[11px] font-semibold text-amber-600 dark:text-amber-300 mt-1">
-                        Último versículo lido
-                      </span>
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <>
+              {/* Grade só com os números, no mesmo desenho da grade de
+                  capítulos (pedido do Rômulo, 15/12/2026): sem o conteúdo
+                  do versículo antes de selecionar. */}
+              <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+                {verses.map((verse) => {
+                  const isLastRead = lastReadVerse === verse.number;
+                  return (
+                    <button
+                      key={verse.number}
+                      onClick={() =>
+                        go(
+                          readingStep(selectedBook.apiAbbrev, selectedChapter, verse.number),
+                          { __stepSeeded: true },
+                        )
+                      }
+                      aria-label={
+                        isLastRead
+                          ? `Versículo ${verse.number} — último versículo lido`
+                          : `Versículo ${verse.number}`
+                      }
+                      className={`relative aspect-square rounded-xl flex items-center justify-center text-sm font-semibold active:bg-primary active:text-primary-foreground transition-colors ${
+                        isLastRead
+                          ? "bg-amber-400/15 text-amber-700 dark:text-amber-300 ring-2 ring-amber-400"
+                          : "bg-dark-card"
+                      }`}
+                    >
+                      {verse.number}
+                      {isLastRead && (
+                        <span className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {lastReadVerse !== null && (
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300 mt-3">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                  Último versículo lido: {lastReadVerse}
+                </p>
+              )}
+            </>
           )}
         </div>
         {versionPickerModal}

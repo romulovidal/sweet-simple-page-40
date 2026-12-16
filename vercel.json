@@ -9,6 +9,22 @@
       "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/cs/:slug"
     },
     {
+      "source": "/e/:slug",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/e/:slug"
+    },
+    {
+      "source": "/harpa/:number(\\d+)",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/harpa/:number"
+    },
+    {
+      "source": "/canticos/:numero(\\d+)",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/canticos/:numero"
+    },
+    {
+      "source": "/biblia",
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblia"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

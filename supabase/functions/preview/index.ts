@@ -16,7 +16,11 @@
 //   preview/img/harpa/<número>.png
 //   preview/img/canticos/<número>.png
 //   preview/img/capitulo/<apiAbbrev>-<capítulo>.png[?verse=<n>]
-// Estudo usa a arte própria (image_url); sem arte, cai na imagem genérica.
+//   preview/img/estudo/<slug>.jpg  arte do estudo em paisagem leve
+// Estudo NÃO usa a arte crua (retrato 1280x1920, 255-791 KB: o WhatsApp
+// ignora o preview). A função serve a arte transformada pelo Storage
+// (cover 1200x630, JPEG ~80-140 KB); sem arte/transformação, cartão
+// gerado só com o título.
 //
 // Deploy: dashboard Supabase -> Edge Functions -> criar função "preview",
 // colar este arquivo inteiro, verify_jwt DESLIGADO (igual s/cs/og).
@@ -124,6 +128,7 @@ export interface PreviewData {
   image: string;
   imageWidth?: number;
   imageHeight?: number;
+  imageType?: string;
   /** Rótulo pequeno no topo da página do crawler (ex.: "Harpa Cristã"). */
   kicker: string;
   /** Linha de apoio no corpo (ex.: categoria/tema). */
@@ -151,7 +156,7 @@ export function buildOgHtml(p: PreviewData): string {
 <meta property="og:title" content="${escapeHtml(p.ogTitle)}" />
 <meta property="og:description" content="${escapeHtml(p.description)}" />
 <meta property="og:url" content="${escapeHtml(p.url)}" />
-<meta property="og:image" content="${escapeHtml(p.image)}" />${dims}
+<meta property="og:image" content="${escapeHtml(p.image)}" />${p.imageType ? `\n<meta property="og:image:type" content="${escapeHtml(p.imageType)}" />` : ""}${dims}
 <meta property="og:image:alt" content="${escapeHtml(p.ogTitle)}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${escapeHtml(p.ogTitle)}" />
@@ -198,6 +203,19 @@ export function firstBlockText(
 ): string {
   const pick = (blocos ?? []).find((b) => (b.linhas ?? []).length);
   return pick ? cleanText((pick.linhas ?? []).join(" ")) : "";
+}
+
+/** Arte do estudo (Storage) -> versão paisagem leve p/ preview.
+ *  .../storage/v1/object/public/<bucket>/<arquivo> vira
+ *  .../storage/v1/render/image/public/<bucket>/<arquivo>?width=1200&height=630&resize=cover&quality=75
+ *  URL fora desse padrão retorna null (cai no cartão gerado). */
+export function estudoArteTransformUrl(imageUrl: string): string | null {
+  const marker = "/storage/v1/object/public/";
+  const at = imageUrl.indexOf(marker);
+  if (at < 0) return null;
+  const base = imageUrl.slice(0, at) + "/storage/v1/render/image/public/" +
+    imageUrl.slice(at + marker.length).split("?")[0];
+  return `${base}?width=1200&height=630&resize=cover&quality=75`;
 }
 
 // === PURE-END ===
@@ -310,18 +328,22 @@ function genericPreview(url: string, kicker: string): PreviewData {
 
 // ---------- dados por tipo ----------
 
-async function estudoPreview(slug: string): Promise<PreviewData> {
-  const url = `${APP_ORIGIN}/e/${slug}`;
-  const base = genericPreview(url, "Biblioteca de Estudos");
-  if (!/^[A-Za-z0-9]{4,12}$/.test(slug)) return base;
+async function findEstudo(slug: string) {
+  if (!/^[A-Za-z0-9]{4,12}$/.test(slug)) return null;
   const { data, error } = await supabaseAdmin()
     .from("admin_revistas")
     .select("id, title, description, image_url, category")
     .eq("is_active", true);
-  if (error || !data) return base;
-  const found = data.find((r: { id: string }) =>
-    String(r.id).toLowerCase().startsWith(slug.toLowerCase()),
-  );
+  if (error || !data) return null;
+  return data.find((r: { id: string }) =>
+    String(r.id).toLowerCase().startsWith(slug.toLowerCase())
+  ) ?? null;
+}
+
+async function estudoPreview(slug: string): Promise<PreviewData> {
+  const url = `${APP_ORIGIN}/e/${slug}`;
+  const base = genericPreview(url, "Biblioteca de Estudos");
+  const found = await findEstudo(slug).catch(() => null);
   if (!found) return base;
   const tema = cleanText(String(found.category ?? "").split("/").pop() ?? "");
   return {
@@ -333,10 +355,12 @@ async function estudoPreview(slug: string): Promise<PreviewData> {
       200,
     ),
     url,
-    image: found.image_url || GENERIC_IMAGE,
-    // Arte do estudo é retrato; sem declarar dimensão errada, o WhatsApp
-    // lê o tamanho real da imagem.
-    ...(found.image_url ? {} : { imageWidth: 1200, imageHeight: 630 }),
+    // Imagem servida pela própria função (arte paisagem leve ou cartão
+    // com título), nunca a arte crua retrato/pesada que o WhatsApp ignora.
+    image: `${FUNC_ORIGIN}/preview/img/estudo/${slug}.jpg`,
+    imageWidth: 1200,
+    imageHeight: 630,
+    imageType: found.image_url ? "image/jpeg" : "image/png",
     kicker: "Biblioteca de Estudos",
     sub: tema ? `Parábolas de Jesus · ${tema}` : undefined,
     found: true,
@@ -705,6 +729,38 @@ async function imageResponse(
   params: URLSearchParams,
 ): Promise<Response> {
   try {
+    if (kind === "estudo") {
+      const estudo = await findEstudo(id).catch(() => null);
+      if (!estudo) return new Response("Not Found", { status: 404 });
+      const transformUrl = estudo.image_url
+        ? estudoArteTransformUrl(String(estudo.image_url))
+        : null;
+      if (transformUrl) {
+        try {
+          const res = await fetch(transformUrl);
+          const type = res.headers.get("content-type") ?? "";
+          if (res.ok && type.startsWith("image/")) {
+            return new Response(await res.arrayBuffer(), {
+              status: 200,
+              headers: {
+                "Content-Type": "image/jpeg",
+                "Cache-Control": "public, max-age=86400, s-maxage=604800",
+              },
+            });
+          }
+        } catch {
+          // cai no cartão gerado abaixo
+        }
+      }
+      // Fallback: cartão gerado só com título (arte ausente/fora do
+      // Storage ou transformação indisponível) — nunca 500 p/ crawler.
+      return await renderCardPng({
+        kicker: "Biblioteca de Estudos",
+        headline: String(estudo.title),
+        snippet: truncate(String(estudo.description ?? ""), 220),
+        footer: "Biblioteca de Estudos · Ministério Atalaias de Betel",
+      });
+    }
     if (kind === "harpa") {
       const number = Number(id);
       const hino = Number.isInteger(number)
@@ -805,7 +861,7 @@ Deno.serve(async (req) => {
 
   // Imagem gerada: preview/img/<tipo>/<id>.png
   if (kind === "img" && rest[1] && rest[2]) {
-    return imageResponse(rest[1], rest[2].replace(/\.png$/i, ""), url.searchParams);
+    return imageResponse(rest[1], rest[2].replace(/\.(png|jpg)$/i, ""), url.searchParams);
   }
 
   const bot = isBotUA(req.headers.get("user-agent") ?? "");

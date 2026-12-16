@@ -597,7 +597,7 @@ const BiblePage = () => {
     const shareText = `${reference} (${versionShort})\n\n"${text}"\n\n📖 Leia aqui: ${shortLink}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: reference, text: shareText });
+        await navigator.share({ title: reference, text: shareText, url: shortLink });
         return;
       }
     } catch (err: any) {
@@ -734,7 +734,7 @@ const BiblePage = () => {
     const shareText = `${reference} (${versionShort})\n\n"${verse.text}"\n\n📖 Leia aqui: ${shortLink}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: reference, text: shareText });
+        await navigator.share({ title: reference, text: shareText, url: shortLink });
         return;
       }
     } catch (err: any) {

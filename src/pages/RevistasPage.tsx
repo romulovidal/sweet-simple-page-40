@@ -57,10 +57,12 @@ const RevistasPage = () => {
   const handleShareEstudo = async (estudo: any) => {
     const slug = String(estudo.id).slice(0, 6);
     const url = `https://biblia.atalaias.online/e/${slug}`;
-    const text = `📖 ${estudo.title} — Biblioteca de Estudos${estudo.description ? `\n${estudo.description}` : ""}\n${url}`;
+    // Texto curto + URL no campo próprio: é o que faz o WhatsApp montar
+    // o cartão com o preview (título/descrição/arte vêm do og: do link).
+    const text = `📖 ${estudo.title} — Biblioteca de Estudos\n${url}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: estudo.title, text });
+        await navigator.share({ title: estudo.title, text, url });
         return;
       }
     } catch (err: any) {

@@ -1,7 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useFontSize } from "@/hooks/useFontSize";
 import FontSizeControls from "@/components/FontSizeControls";
-import { useSearchParams } from "react-router-dom";
 import { bibleBooks, type BibleBook } from "@/data/bible";
 import {
   getChapter,
@@ -38,6 +37,17 @@ import PresentationMode from "@/components/PresentationMode";
 import AudioBible from "@/components/AudioBible";
 import PersonalNotes from "@/components/PersonalNotes";
 import { useBackHandler } from "@/hooks/useBackHandler";
+import { useStepHistory } from "@/hooks/useStepHistory";
+import {
+  booksStep,
+  chaptersStep,
+  chapterStep,
+  parseBibliaStep,
+  parseVersesParam,
+  seedChainForBibliaStep,
+  serializeBibliaStep,
+  type BibliaStep,
+} from "@/lib/bibliaSteps";
 import ScheduleDailyVerseButton from "@/components/ScheduleDailyVerseButton";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 
@@ -52,57 +62,26 @@ const HIGHLIGHT_COLORS = [
   { name: "Laranja", value: "#fb923c" },
 ];
 
-type BibleNavigationView =
-  | { kind: "books" }
-  | { kind: "chapters"; bookAbbrev: string }
-  | { kind: "chapter"; bookAbbrev: string; chapter: number };
-
 const findBibleBookByAbbrev = (bookAbbrev: string) =>
   bibleBooks.find((book) => book.apiAbbrev === bookAbbrev || book.abbrev === bookAbbrev);
 
-const isBibleNavigationView = (value: unknown): value is BibleNavigationView => {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<BibleNavigationView>;
-  if (candidate.kind === "books") return true;
-  if (candidate.kind === "chapters" && typeof candidate.bookAbbrev === "string") {
-    return !!findBibleBookByAbbrev(candidate.bookAbbrev);
+/**
+ * Passo inicial a partir da URL, para deep-link/recarregar já abrir no
+ * capítulo sem piscar a lista de livros. Passo inválido (livro que não
+ * existe, capítulo fora do livro) cai na lista de livros e a URL é
+ * limpa no efeito de entrada.
+ */
+const initialBibliaStep = (): BibliaStep => {
+  const step = parseBibliaStep(new URLSearchParams(window.location.search));
+  if (step.kind === "books") return step;
+  const book = findBibleBookByAbbrev(step.book);
+  if (!book) return booksStep();
+  if (step.kind === "chapter" && step.chapter > book.chapters) {
+    return chaptersStep(book.apiAbbrev);
   }
-  if (
-    candidate.kind === "chapter" &&
-    typeof candidate.bookAbbrev === "string" &&
-    typeof candidate.chapter === "number"
-  ) {
-    const book = findBibleBookByAbbrev(candidate.bookAbbrev);
-    return !!book && candidate.chapter >= 1 && candidate.chapter <= book.chapters;
-  }
-  return false;
-};
-
-const getBibleNavigationView = (
-  book: BibleBook | null,
-  chapter: number | null
-): BibleNavigationView => {
-  if (!book) return { kind: "books" };
-  if (!chapter) return { kind: "chapters", bookAbbrev: book.apiAbbrev };
-  return { kind: "chapter", bookAbbrev: book.apiAbbrev, chapter };
-};
-
-const isSameBibleNavigationView = (a: unknown, b: BibleNavigationView) => {
-  if (!isBibleNavigationView(a)) return false;
-  if (a.kind !== b.kind) return false;
-  if (a.kind === "books") return true;
-  if (b.kind === "books") return true;
-  if (a.bookAbbrev !== b.bookAbbrev) return false;
-  return a.kind === "chapters" || a.chapter === (b as { kind: "chapter"; chapter: number }).chapter;
-};
-
-const writeBibleHistory = (view: BibleNavigationView, mode: "push" | "replace") => {
-  const state = { ...(window.history.state || {}), __bibleView: view };
-  if (mode === "replace") {
-    window.history.replaceState(state, "", window.location.href);
-  } else {
-    window.history.pushState(state, "", window.location.href);
-  }
+  return step.kind === "chapters"
+    ? chaptersStep(book.apiAbbrev)
+    : chapterStep(book.apiAbbrev, step.chapter, step.verse, step.verses);
 };
 
 const BiblePage = () => {
@@ -118,12 +97,27 @@ const BiblePage = () => {
     return () => document.body.classList.remove("reading-mode");
   }, [readingMode]);
   const { fontSize, increase: incFont, decrease: decFont, canIncrease: canIncFont, canDecrease: canDecFont } = useFontSize();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [testament, setTestament] = useState<"VT" | "NT">("VT");
-  const [selectedBook, setSelectedBook] = useState<BibleBook | null>(null);
-  const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
-  const [highlightedVerse, setHighlightedVerse] = useState<number | null>(null);
-  const [highlightedVerses, setHighlightedVerses] = useState<Set<number>>(new Set());
+  // Navegação por passos com URL (livros -> capítulos -> leitura), no
+  // mesmo padrão da Biblioteca de Estudos: a URL é a fonte da verdade,
+  // avançar empilha e o voltar anda exatamente um passo.
+  const { step, go, seed, replace, back, locationState } = useStepHistory({
+    parse: parseBibliaStep,
+    serialize: serializeBibliaStep,
+  });
+  const [initialStep] = useState<BibliaStep>(initialBibliaStep);
+  const initialBook =
+    initialStep.kind === "books" ? null : findBibleBookByAbbrev(initialStep.book) ?? null;
+  const [testament, setTestament] = useState<"VT" | "NT">(initialBook?.testament ?? "VT");
+  const [selectedBook, setSelectedBook] = useState<BibleBook | null>(initialBook);
+  const [selectedChapter, setSelectedChapter] = useState<number | null>(
+    initialStep.kind === "chapter" ? initialStep.chapter : null,
+  );
+  const [highlightedVerse, setHighlightedVerse] = useState<number | null>(
+    initialStep.kind === "chapter" ? initialStep.verse ?? null : null,
+  );
+  const [highlightedVerses, setHighlightedVerses] = useState<Set<number>>(
+    initialStep.kind === "chapter" ? parseVersesParam(initialStep.verses) : new Set(),
+  );
   const [search, setSearch] = useState("");
   // Enhanced search state
   const [verseHits, setVerseHits] = useState<{ reference: string; text: string; bookAbbrev: string; chapter: number; verse: number }[]>([]);
@@ -161,74 +155,82 @@ const BiblePage = () => {
   useBackHandler(showVersionPicker, () => setShowVersionPicker(false));
   useBackHandler(showPresentation, () => setShowPresentation(false));
   useBackHandler(!!imageVerse, () => setImageVerse(null));
+  useBackHandler(readingMode, () => setReadingMode(false));
 
-  const applyBibleNavigationView = useCallback((nextView: BibleNavigationView) => {
-    if (nextView.kind === "books") {
+  // A tela segue o passo da URL (avanço, voltar e deep-link passam
+  // todos por aqui). Passo inválido volta para a lista de livros.
+  const lastTrackedChapterRef = useRef<string>("");
+  useEffect(() => {
+    if (step.kind === "books") {
       setSelectedBook(null);
       setSelectedChapter(null);
       setHighlightedVerse(null);
+      setHighlightedVerses(new Set());
       setVerses([]);
       setEpigraphs([]);
       setSelectedVerses(new Set());
       return;
     }
 
-    const book = findBibleBookByAbbrev(nextView.bookAbbrev);
-    if (!book) return;
+    const book = findBibleBookByAbbrev(step.book);
+    if (!book) {
+      replace(booksStep());
+      return;
+    }
+    if (step.kind === "chapter" && step.chapter > book.chapters) {
+      replace(chaptersStep(book.apiAbbrev));
+      return;
+    }
 
     setSelectedBook(book);
     setTestament(book.testament);
-    setHighlightedVerse(null);
     setSelectedVerses(new Set());
 
-    if (nextView.kind === "chapters") {
+    if (step.kind === "chapters") {
       setSelectedChapter(null);
+      setHighlightedVerse(null);
+      setHighlightedVerses(new Set());
       setVerses([]);
       setEpigraphs([]);
       return;
     }
 
-    setSelectedChapter(nextView.chapter);
-  }, []);
+    setSelectedChapter(step.chapter);
+    const parsedVerses = parseVersesParam(step.verses);
+    setHighlightedVerses(parsedVerses);
+    setHighlightedVerse(
+      step.verse ?? (parsedVerses.size > 0 ? Math.min(...parsedVerses) : null),
+    );
+    const trackKey = `${book.apiAbbrev}:${step.chapter}`;
+    if (lastTrackedChapterRef.current !== trackKey) {
+      lastTrackedChapterRef.current = trackKey;
+      trackEvent("chapter_view", { book: book.apiAbbrev, chapter: step.chapter });
+    }
+  }, [step, replace]);
 
+  // Entrada na tela: deep-link/recarregar num passo fundo semeia o pai
+  // (livros -> capítulos -> leitura) para o voltar cair um passo de
+  // cada vez; sem parâmetro, "continue lendo" reabre onde parou, já
+  // com a pilha semeada. Quem já entrou semeado (state da entrada)
+  // não semeia de novo ao recarregar.
+  const entryHandledRef = useRef(false);
   useEffect(() => {
-    const currentHistoryView = window.history.state?.__bibleView;
-    if (isBibleNavigationView(currentHistoryView)) {
-      applyBibleNavigationView(currentHistoryView);
-    } else {
-      writeBibleHistory(getBibleNavigationView(selectedBook, selectedChapter), "replace");
+    if (entryHandledRef.current) return;
+    entryHandledRef.current = true;
+    if (locationState?.__stepSeeded) return;
+
+    if (initialStep.kind !== "books") {
+      seed(seedChainForBibliaStep(initialStep));
+      return;
     }
 
-    const onPop = (event: PopStateEvent) => {
-      const nextView = event.state?.__bibleView;
-      if (isBibleNavigationView(nextView)) applyBibleNavigationView(nextView);
-    };
-
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-    // Only bind once on mount; selected state changes are mirrored below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applyBibleNavigationView]);
-
-  useEffect(() => {
-    const nextView = getBibleNavigationView(selectedBook, selectedChapter);
-    if (!isSameBibleNavigationView(window.history.state?.__bibleView, nextView)) {
-      writeBibleHistory(nextView, "push");
-    }
-  }, [selectedBook, selectedChapter]);
-
-  // On mount, restore last reading position if no search params
-  useEffect(() => {
-    const hasParams = searchParams.get("book") && searchParams.get("chapter");
-    if (!hasParams && !selectedBook && progress) {
+    if (progress) {
       const book = bibleBooks.find((b) => b.apiAbbrev === progress.bookAbbrev);
-      if (book) {
-        setSelectedBook(book);
-        setTestament(book.testament);
-        setSelectedChapter(progress.chapter);
+      if (book && progress.chapter >= 1 && progress.chapter <= book.chapters) {
+        seed(seedChainForBibliaStep(chapterStep(book.apiAbbrev, progress.chapter)));
       }
     }
-    // Only run on mount
+    // Só na entrada; step/progress são os valores iniciais.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -237,48 +239,6 @@ const BiblePage = () => {
     setSelectedVerses(new Set());
     setShowColorPicker(false);
   }, [selectedChapter, selectedBook]);
-
-  useEffect(() => {
-    const bookParam = searchParams.get("book");
-    const chapterParam = searchParams.get("chapter");
-    const verseParam = searchParams.get("verse");
-    const versesParam = searchParams.get("verses");
-
-    if (!bookParam || !chapterParam) return;
-
-    const book = bibleBooks.find((item) => item.apiAbbrev === bookParam);
-    const nextChapter = Number(chapterParam);
-    const nextVerse = verseParam ? Number(verseParam) : null;
-
-    if (!book || Number.isNaN(nextChapter)) return;
-
-    // Parse "1,3-5" → Set([1,3,4,5])
-    const parsedVerses = new Set<number>();
-    if (versesParam) {
-      for (const part of versesParam.split(",")) {
-        const bits = part.split("-").map((n) => Number(n.trim()));
-        const a = bits[0];
-        const b = bits[1];
-        if (!Number.isFinite(a)) continue;
-        const end = Number.isFinite(b) ? b : a;
-        for (let i = a; i <= end; i++) parsedVerses.add(i);
-      }
-    }
-
-    setSelectedBook(book);
-    setTestament(book.testament);
-    setSelectedChapter(nextChapter);
-    trackEvent("chapter_view", { book: book.apiAbbrev, chapter: nextChapter });
-    setHighlightedVerse(
-      nextVerse && nextVerse > 0
-        ? nextVerse
-        : parsedVerses.size > 0
-          ? Math.min(...parsedVerses)
-          : null,
-    );
-    setHighlightedVerses(parsedVerses);
-    setSearchParams({}, { replace: true });
-  }, [searchParams, setSearchParams]);
 
   const normalizedSearch = normalizeSearchText(search);
   const filteredBooks = bibleBooks.filter(
@@ -328,12 +288,10 @@ const BiblePage = () => {
 
   const openReference = useCallback(
     (bookAbbrev: string, chapter: number, verse?: number) => {
-      const params: Record<string, string> = { book: bookAbbrev, chapter: String(chapter) };
-      if (verse) params.verse = String(verse);
-      setSearch("");
-      setSearchParams(params);
+      // Não limpa a busca: voltar da leitura cai nos resultados de novo.
+      go(chapterStep(bookAbbrev, chapter, verse), { __stepSeeded: true });
     },
-    [setSearchParams]
+    [go]
   );
 
   const handleSearchOtherVersions = useCallback(async () => {
@@ -388,6 +346,9 @@ const BiblePage = () => {
       setSmartLoading(false);
     }
   }, [smartLoading, trimmedSearch]);
+
+  // Voltar com a busca aberta limpa a busca antes de sair da Bíblia.
+  useBackHandler(isSearching && step.kind === "books", () => setSearch(""));
 
   const versionPickerModal = (
     <BibleVersionPicker
@@ -717,7 +678,7 @@ const BiblePage = () => {
       : `Leia ${selectedBook.name} capítulo ${selectedChapter} na versão ${currentVersion.shortName}, com destaques, notas e compartilhamento.`;
     const metaPath = highlightedList.length
       ? `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}&verses=${highlightedList.join(",")}`
-      : `/biblia?book=${selectedBook.abbrev}&chapter=${selectedChapter}`;
+      : `/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}`;
 
     return (
       <div className="pb-20 min-h-screen">
@@ -751,9 +712,7 @@ const BiblePage = () => {
         />
         <header className={`px-5 pt-12 pb-4 flex items-center gap-3 sticky top-0 bg-dark-bg/95 backdrop-blur-sm z-10 max-w-6xl mx-auto w-full border-b border-[hsl(var(--dark-card-hover))] lg:px-8 lg:pt-8 ${readingMode ? "hidden" : ""}`}>
           <button
-            onClick={() => {
-              window.history.back();
-            }}
+            onClick={back}
             className="w-9 h-9 rounded-full bg-dark-card border border-white/10 flex items-center justify-center"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -1110,8 +1069,12 @@ const BiblePage = () => {
               <button
                 onClick={() => {
                   if (selectedChapter <= 1) return;
-                  setHighlightedVerse(null);
-                  setSelectedChapter(selectedChapter - 1);
+                  // Trocar de capítulo é o mesmo passo de leitura
+                  // (replace): o voltar continua caindo nos capítulos.
+                  replace(
+                    chapterStep(selectedBook.apiAbbrev, selectedChapter - 1),
+                    { __stepSeeded: true },
+                  );
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 disabled={selectedChapter <= 1}
@@ -1122,8 +1085,10 @@ const BiblePage = () => {
               <button
                 onClick={() => {
                   if (selectedChapter >= selectedBook.chapters) return;
-                  setHighlightedVerse(null);
-                  setSelectedChapter(selectedChapter + 1);
+                  replace(
+                    chapterStep(selectedBook.apiAbbrev, selectedChapter + 1),
+                    { __stepSeeded: true },
+                  );
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 disabled={selectedChapter >= selectedBook.chapters}
@@ -1238,9 +1203,7 @@ const BiblePage = () => {
       <div className="pb-20 min-h-screen">
         <header className="px-5 pt-12 pb-4 flex items-center gap-3 max-w-4xl mx-auto">
           <button
-            onClick={() => {
-              window.history.back();
-            }}
+            onClick={back}
             className="w-9 h-9 rounded-full bg-dark-card border border-white/10 flex items-center justify-center"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -1255,8 +1218,7 @@ const BiblePage = () => {
             <button
               key={index + 1}
               onClick={() => {
-                setHighlightedVerse(null);
-                setSelectedChapter(index + 1);
+                go(chapterStep(selectedBook.apiAbbrev, index + 1), { __stepSeeded: true });
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
               className="aspect-square rounded-xl bg-dark-card flex items-center justify-center text-sm font-semibold active:bg-primary active:text-primary-foreground transition-colors"
@@ -1366,10 +1328,7 @@ const BiblePage = () => {
                   <button
                     key={book.abbrev}
                     onClick={() => {
-                      setSearch("");
-                      setHighlightedVerse(null);
-                      setSelectedBook(book);
-                      setTestament(book.testament);
+                      go(chaptersStep(book.apiAbbrev), { __stepSeeded: true });
                     }}
                     className="w-full flex items-center justify-between py-3 px-4 rounded-xl active:bg-dark-card transition-colors text-left"
                   >
@@ -1508,8 +1467,7 @@ const BiblePage = () => {
           <button
             key={book.abbrev}
             onClick={() => {
-              setHighlightedVerse(null);
-              setSelectedBook(book);
+              go(chaptersStep(book.apiAbbrev), { __stepSeeded: true });
             }}
             className="w-full flex items-center justify-between py-3.5 px-4 rounded-xl active:bg-dark-card transition-colors text-left"
           >

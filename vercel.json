@@ -2,83 +2,223 @@
   "rewrites": [
     {
       "source": "/v/:slug",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/s/:slug"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/s/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/c/:slug",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/cs/:slug"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/cs/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/e/:slug",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/e/:slug"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/e/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/harpa/:number(\\d+)",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/harpa/:number"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/harpa/:number",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/canticos/:numero(\\d+)",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/canticos/:numero"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/canticos/:numero",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/biblia",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblia"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblia",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/inicio"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/inicio",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/harpa",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/harpa"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/harpa",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/canticos",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/canticos"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/canticos",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/estudos/revistas",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblioteca"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/biblioteca",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/planos",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/planos"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/planos",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/descubra",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/descubra"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/descubra",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/perfil",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/perfil"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/perfil",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/batismo",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/batismo/curso",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/batismo",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/manual",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/manual"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/manual",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/validar-certificado",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/certificado/:codigo",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/certificado",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/privacidade",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/privacidade"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/privacidade",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/termos",
-      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/termos"
+      "destination": "https://karyuuhxeismshhxuokg.supabase.co/functions/v1/preview/secao/termos",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(bot|crawler|spider|facebookexternalhit|WhatsApp|Telegram|Slackbot|Discordbot|Twitterbot|LinkedInBot|Embedly|Pinterest|redditbot|Applebot|Googlebot|bingbot|DuckDuckBot|preview|Snapchat|vkShare|W3C_Validator|Quora Link Preview).*"
+        }
+      ]
     },
     {
       "source": "/(.*)",

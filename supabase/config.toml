@@ -42,3 +42,6 @@ verify_jwt = false
 
 [functions.tts-verse]
 verify_jwt = false
+
+[functions.preview]
+verify_jwt = false

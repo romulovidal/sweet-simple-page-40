@@ -125,6 +125,7 @@ const RevistasPage = () => {
     "Os Dois Construtores": 28,
     "A Torre e o Rei em Guerra": 29,
     "A Lâmpada debaixo do Cesto": 30,
+    "A Lâmpada Debaixo do Cesto": 30,
     "O Pano Novo em Roupa Velha": 31,
     "O Vinho Novo em Odres Velhos": 32,
     "As Dez Virgens": 33,

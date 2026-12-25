@@ -437,8 +437,56 @@ html.sepia {
   display: none;
 }
 
-/* Tabelas das IAs no celular: cabem na tela, sem rolar para o lado. */
+/* Tabelas das IAs: no desktop, tabela normal; no celular, cartões
+   empilhados (título/tradução em cima, conteúdo embaixo — pedido de
+   25/12). O renderizador (src/lib/aiMarkdown.tsx) emite os dois formatos
+   e este CSS mostra um só conforme a largura. As cores usam as variáveis
+   do tema, então claro, sépia e escuro ficam legíveis sem regra extra. */
+.ai-table-cards {
+  display: none;
+}
 @media (max-width: 640px) {
+  .ai-table-wrap {
+    overflow-x: hidden;
+  }
+  .ai-table-wrap table.ai-table-desktop {
+    display: none;
+  }
+  .ai-table-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 16px 0;
+  }
+  .ai-table-card {
+    border: 1px solid hsl(var(--dark-muted) / 0.3);
+    border-radius: 14px;
+    background: hsl(var(--dark-card) / 0.55);
+    padding: 14px 16px;
+    overflow-wrap: anywhere;
+  }
+  .ai-table-card-title {
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1.45;
+    color: hsl(32 85% 34%);
+    margin-bottom: 6px;
+  }
+  .dark .ai-table-card-title {
+    color: hsl(43 96% 64%);
+  }
+  .ai-table-card-row {
+    font-size: 14px;
+    line-height: 1.65;
+    color: hsl(var(--dark-text));
+    margin-top: 4px;
+  }
+  .ai-table-card-label {
+    font-weight: 600;
+    color: hsl(var(--dark-muted));
+  }
+  /* Reserva: tabela que o renderizador não conseguiu transformar em
+     cartões continua cabendo na tela, sem rolar para o lado. */
   .scrollbar-none table {
     min-width: 0 !important;
     font-size: 12px;
@@ -447,8 +495,5 @@ html.sepia {
   .scrollbar-none td {
     padding: 8px 6px !important;
     overflow-wrap: anywhere;
-  }
-  .ai-table-wrap {
-    overflow-x: hidden;
   }
 }

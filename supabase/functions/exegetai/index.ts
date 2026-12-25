@@ -8,6 +8,7 @@ import {
   createAdminClient,
 } from "../_shared/rate-limit.ts";
 import { aiChatFetchWithProviders } from "../_shared/ai-fetch.ts";
+import { loadEffectivePrompts } from "../_shared/ai-prompts.ts";
 
 // Gemini é a IA principal (modelo mais novo, com fallback para Groq/xAI quando
 // o limite diário do Gemini acabar, para nunca ficar sem resposta).
@@ -100,29 +101,12 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    let systemPrompt =
-      "Você é um exegeta bíblico acadêmico. Ao receber um texto bíblico, faça uma exegese completa incluindo:\n" +
-      "1) **Contexto histórico e cultural** da época em que o texto foi escrito\n" +
-      "2) **Análise das palavras-chave** no idioma original (hebraico/grego), com transliteração\n" +
-      "3) **Gênero literário** e estrutura do texto\n" +
-      "4) **Significado teológico** e aplicação prática\n" +
-      "5) **Referências cruzadas** relevantes\n\n" +
-      "Regras de exatidão (siga sempre):\n" +
-      "- Afirme autoria, data e contexto histórico somente quando o próprio texto (ex.: o cabeçalho do salmo, como \"dos filhos de Corá\") ou o consenso acadêmico os sustentarem; quando houver dúvida, diga que não é certo em vez de afirmar.\n" +
-      "- Não atribua um salmo a Davi por tradição: confira o cabeçalho do salmo no texto recebido antes de falar de autoria.\n" +
-      "- Cite referências cruzadas somente de passagens realmente relacionadas ao texto; nunca invente referências.\n\n" +
-      "Seja profundo mas acessível. Use markdown para formatar, preferindo listas a tabelas, com títulos (##) por seção, negrito nos termos-chave e parágrafos curtos; separe as seções com ---; feche com um parágrafo curto de aplicação intitulado 'Para levar com você'. Você pode usar HTML inline para destacar trechos: <span style=\"color:#fbbf24\">termo-chave</span> em dourado para os pontos mais importantes e <mark>para o versículo ou frase central</mark>. Use com moderação, só nos destaques. Responda sempre em português brasileiro.";
-
-    const { data: setting } = await supabase
-      .from("admin_settings")
-      .select("value")
-      .eq("key", "exegetai_prompt")
-      .single();
-
-    if (setting?.value && typeof setting.value === "object" && "prompt" in setting.value) {
-      const customPrompt = (setting.value as { prompt: string }).prompt;
-      if (customPrompt.trim()) systemPrompt = customPrompt;
-    }
+    // Prompts: fonte única em _shared/ai-prompts.ts. O banco
+    // (admin_settings.exegetai_prompt) sobrescreve o código; o carregador
+    // sincroniza os prompts novos de 25/12/2026 no banco uma única vez e
+    // depois respeita edições do admin.
+    const prompts = await loadEffectivePrompts(supabase);
+    const systemPrompt = prompts.exegetai;
 
     const response = await aiChatFetchWithProviders(
       {
@@ -140,11 +124,21 @@ serve(async (req) => {
     );
 
     if (!response.ok) {
-      const t = await response.text();
-      return new Response(JSON.stringify({ error: "Erro ao gerar exegese" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      const detail = (await response.text()).slice(0, 300);
+      const diagnostic = response.headers.get("x-atis-ai-diagnostic");
+      const isRateLimit = response.status === 429 || (diagnostic?.includes(":429") ?? false);
+      const kind = isRateLimit ? "rate_limit" : "provider_unavailable";
+      const error = isRateLimit
+        ? "Muita gente usando agora. Tente de novo em 1 minuto."
+        : "A IA está indisponível no momento. Tente de novo daqui a pouco.";
+      console.error("exegetai provider error:", response.status, diagnostic, detail);
+      return new Response(
+        JSON.stringify({ error, kind, diagnostic, provider_status: response.status }),
+        {
+          status: isRateLimit ? 429 : 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
     }
 
     return new Response(response.body, {
@@ -152,9 +146,16 @@ serve(async (req) => {
     });
   } catch (e) {
     console.error("exegetai error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({
+        error: "Não consegui falar com a IA agora. Tente de novo daqui a pouco.",
+        kind: "network",
+        diagnostic: e instanceof Error ? e.message.slice(0, 300) : "Unknown error",
+      }),
+      {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   }
 });

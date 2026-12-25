@@ -20,16 +20,33 @@ interface ExegetAIProps {
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/exegetai`;
 
+/** Mensagem humana por tipo de erro (25/12): limite, provedor fora ou rede.
+ *  O diagnóstico técnico vai no corpo do erro da edge function, não na tela. */
+function humanError(status: number, err: { error?: string; kind?: string }): string {
+  if (status === 429 || err.kind === "rate_limit") {
+    return "Muita gente usando agora. Tente de novo em 1 minuto.";
+  }
+  if (err.kind === "network") {
+    return "Sem conexão com a IA agora. Confira sua internet e tente de novo.";
+  }
+  if (status >= 500 || err.kind === "provider_unavailable") {
+    return "A IA está indisponível no momento. Tente de novo daqui a pouco.";
+  }
+  return err.error || "Não consegui gerar a exegese agora. Tente de novo.";
+}
+
 const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   useBackHandler(open, () => setOpen(false));
 
   const runExegesis = useCallback(async () => {
     setOpen(true);
     setContent("");
+    setErrorMsg("");
     setLoading(true);
 
     try {
@@ -43,14 +60,18 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
       });
 
       if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ error: "Erro desconhecido" }));
-        toast.error(err.error || "Erro ao gerar exegese");
+        const err = await resp.json().catch(() => ({}));
+        const msg = humanError(resp.status, err);
+        setErrorMsg(msg);
+        toast.error(msg);
         setLoading(false);
         return;
       }
 
       if (!resp.body) {
-        toast.error("Streaming não suportado");
+        const msg = "A IA está indisponível no momento. Tente de novo daqui a pouco.";
+        setErrorMsg(msg);
+        toast.error(msg);
         setLoading(false);
         return;
       }
@@ -92,7 +113,9 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
       }
     } catch (e) {
       console.error("ExegetAI error:", e);
-      toast.error("Erro ao conectar com a IA");
+      const msg = humanError(0, { kind: "network" });
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -188,6 +211,17 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
                   <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-bounce" style={{ animationDelay: "150ms" }} />
                   <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-bounce" style={{ animationDelay: "300ms" }} />
                 </div>
+              </div>
+            )}
+            {!loading && errorMsg && !content && (
+              <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
+                <p className="text-sm font-medium text-[hsl(var(--dark-text))] max-w-[280px]">{errorMsg}</p>
+                <button
+                  onClick={runExegesis}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 text-white text-sm font-semibold active:scale-95 transition-transform"
+                >
+                  Tentar de novo
+                </button>
               </div>
             )}
             {content && (

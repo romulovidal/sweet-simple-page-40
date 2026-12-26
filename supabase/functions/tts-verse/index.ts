@@ -1,4 +1,12 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import {
+  checkRateLimit,
+  checkAiBudget,
+  rateLimitResponse,
+  getClientIdentifier,
+  getRequestUserId,
+  createAdminClient,
+} from "../_shared/rate-limit.ts";
 
 type GeminiAudioContent = {
   type?: string;
@@ -139,6 +147,17 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+
+    // Teto de custo: TTS é a chamada mais cara por requisição.
+    const userId = await getRequestUserId(req);
+    const identifier = getClientIdentifier(req, userId);
+    const admin = createAdminClient();
+    const rl = await checkRateLimit(admin, identifier, "tts-verse", 10, 60);
+    if (!rl.allowed) return rateLimitResponse(rl, corsHeaders);
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, "tts-verse", { perDay: 120, globalPerDay: 2000 }, corsHeaders,
+    );
+    if (budgetBlock) return budgetBlock;
 
     const trimmed = text.trim().slice(0, 4000);
     if (!trimmed) {

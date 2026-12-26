@@ -1,5 +1,13 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { aiChatFetch } from '../_shared/ai-fetch.ts'
+import {
+  checkRateLimit,
+  checkAiBudget,
+  rateLimitResponse,
+  getClientIdentifier,
+  getRequestUserId,
+  createAdminClient,
+} from '../_shared/rate-limit.ts'
 
 // Recebe { titulo, letra } e devolve { letra_json, categoria }
 // letra_json: array de blocos { tipo: 'verso' | 'refrao' | 'ponte', numero?: number, linhas: string[] }
@@ -36,6 +44,23 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
+
+    if (letra.length > 20000 || (titulo && String(titulo).length > 200)) {
+      return new Response(JSON.stringify({ error: 'Texto muito longo' }), {
+        status: 413,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const userId = await getRequestUserId(req)
+    const identifier = getClientIdentifier(req, userId)
+    const admin = createAdminClient()
+    const rl = await checkRateLimit(admin, identifier, 'classify-cantico', 10, 60)
+    if (!rl.allowed) return rateLimitResponse(rl, corsHeaders)
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, 'classify-cantico', { perDay: 100, globalPerDay: 1000 }, corsHeaders,
+    )
+    if (budgetBlock) return budgetBlock
 
     const user = `Título: ${titulo || '(sem título)'}\n\nLetra:\n${letra}`
 

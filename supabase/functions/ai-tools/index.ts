@@ -2,12 +2,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import {
   checkRateLimit,
+  checkAiBudget,
   rateLimitResponse,
   getClientIdentifier,
   getRequestUserId,
   createAdminClient,
 } from "../_shared/rate-limit.ts";
 import { aiChatFetch } from "../_shared/ai-fetch.ts";
+import { verifySemanticVerses } from "../_shared/semantic-verify.ts";
 import { AI_TOOL_PROMPTS, loadEffectivePrompts } from "../_shared/ai-prompts.ts";
 
 const corsHeaders = {
@@ -29,11 +31,15 @@ const TOOL_PROMPTS: Record<string, string> = {
     "IMPORTANTE: Retorne APENAS um JSON válido no formato:\n" +
     '{"title":"...","description":"...","category":"Temático","emoji":"📖","readings":[{"day":1,"title":"...","book_abbrev":"gn","chapter":1,"verse_start":1,"verse_end":31}]}\n\n' +
     "Abreviações válidas: gn,ex,lv,nm,dt,js,jz,rt,1sm,2sm,1rs,2rs,1cr,2cr,ed,ne,et,jó,sl,pv,ec,ct,is,jr,lm,ez,dn,os,jl,am,ob,jn,mq,na,hc,sf,ag,zc,ml,mt,mc,lc,jo,at,rm,1co,2co,gl,ef,fp,cl,1ts,2ts,1tm,2tm,tt,fm,hb,tg,1pe,2pe,1jo,2jo,3jo,jd,ap",
+  // Busca inteligente: a IA sugere SÓ referência + explicação. O texto é
+  // conferido e substituído pela Bíblia real no servidor (semantic-verify)
+  // — versículo inventado não chega à tela (auditoria 26/12, item 4).
   "semantic-search":
     "Você é um especialista em busca bíblica. O usuário descreverá um sentimento, situação ou dúvida.\n" +
     "Sua tarefa é sugerir 4-6 versículos bíblicos que se apliquem diretamente ao contexto.\n" +
+    "NÃO escreva o texto dos versículos: devolva só a referência exata (livro, capítulo e versículo que existem de verdade) e a explicação.\n" +
     "Retorne APENAS um JSON válido no formato:\n" +
-    '[{"ref": "João 3:16", "text": "...", "explanation": "Por que este versículo é relevante"}, ...]\n\n' +
+    '[{"ref": "João 3:16", "explanation": "Por que este versículo é relevante"}, ...]\n\n' +
     "Responda em português brasileiro.",
   targum:
     "Você é um exegeta e linguista bíblico erudito, especialista em hebraico bíblico (AT) e grego koiné (NT), com formação em pensamento hebraico do Segundo Templo. Leia SEMPRE o Novo Testamento com mentalidade hebraica/judaica (hebraísmos, semitismos, idiomática do Segundo Templo), pois os autores do NT pensavam em hebraico/aramaico mesmo escrevendo em grego.\n" +
@@ -65,9 +71,18 @@ serve(async (req) => {
       });
     }
 
-    if (!text) {
+    if (!text || typeof text !== "string") {
       return new Response(JSON.stringify({ error: "text is required" }), {
         status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Teto de entrada (custo): capítulo longo cabe; colar um livro inteiro, não.
+    const maxText = tool === "semantic-search" ? 500 : 20000;
+    if (text.length > maxText || (reference && String(reference).length > 200)) {
+      return new Response(JSON.stringify({ error: "Texto muito longo para esta ferramenta." }), {
+        status: 413,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -78,6 +93,13 @@ serve(async (req) => {
     const admin = createAdminClient();
     const rl = await checkRateLimit(admin, identifier, `ai-tools:${tool}`, 20, 60);
     if (!rl.allowed) return rateLimitResponse(rl, corsHeaders);
+
+    // Teto de custo diário (por usuário/IP e global), fail-closed:
+    // 20/min sustentados viravam ~28 mil chamadas/dia de um IP só.
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, "ai-tools", { perDay: 300, globalPerDay: 6000 }, corsHeaders,
+    );
+    if (budgetBlock) return budgetBlock;
 
     const XAI_API_KEY = Deno.env.get("XAI_API_KEY");
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
@@ -182,6 +204,27 @@ serve(async (req) => {
     if (isJsonTool) {
       const data = await response.json();
       const content = data.choices?.[0]?.message?.content || "{}";
+      if (tool === "semantic-search") {
+        // Confere cada referência na Bíblia real e troca o texto pelo
+        // versículo de verdade; inventado é descartado. Sem Bíblia
+        // carregada, devolve lista vazia (nunca o texto da IA).
+        let parsed: unknown = [];
+        const rawContent = String(content);
+        try {
+          parsed = JSON.parse(rawContent.replace(/```(?:json)?/gi, "").trim());
+        } catch {
+          const start = rawContent.indexOf("[");
+          const end = rawContent.lastIndexOf("]");
+          if (start >= 0 && end > start) {
+            try { parsed = JSON.parse(rawContent.slice(start, end + 1)); } catch { parsed = []; }
+          }
+        }
+        const appOrigin = Deno.env.get("APP_PUBLIC_ORIGIN") ?? "https://biblia.atalaias.online";
+        const verified = await verifySemanticVerses(parsed, appOrigin);
+        return new Response(JSON.stringify({ result: JSON.stringify(verified) }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       return new Response(JSON.stringify({ result: content }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

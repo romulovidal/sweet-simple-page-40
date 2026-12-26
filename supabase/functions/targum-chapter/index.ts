@@ -16,6 +16,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { aiChatFetch } from "../_shared/ai-fetch.ts";
 import {
   checkRateLimit,
+  checkAiBudget,
   rateLimitResponse,
   getClientIdentifier,
   getRequestUserId,
@@ -246,6 +247,100 @@ function parseTranslations(content: string): Map<number, string> {
   return out;
 }
 
+
+// ── Validação anti-envenenamento do cache (auditoria 26/12, item 2) ──
+// Meanings/nuance gravam para sempre: NADA que o cliente manda (lema,
+// transliteração, tradução) entra no prompt nem no cache sem conferir
+// contra o dado real servido no deploy (índice léxico /targum/lex e a
+// tradução fiel já guardada no servidor). Cache versionado: meaning4 /
+// nuance2 — o que foi gravado antes desta trava fica abandonado.
+
+type LexEntry = [string, string, number, unknown, string, unknown];
+const lexShardCache = new Map<string, Promise<Record<string, LexEntry> | null>>();
+
+function loadLexShard(chunk: string): Promise<Record<string, LexEntry> | null> {
+  let pending = lexShardCache.get(chunk);
+  if (!pending) {
+    pending = fetch(`${APP_ORIGIN}/targum/lex/${chunk}.json`)
+      .then(async (res) => (res.ok ? await res.json() as Record<string, LexEntry> : null))
+      .catch(() => null);
+    pending.then((data) => { if (!data) lexShardCache.delete(chunk); });
+    lexShardCache.set(chunk, pending);
+  }
+  return pending;
+}
+
+interface ValidatedLemma { strong: string; lemma: string; translit: string }
+
+/**
+ * Confere cada Strong no índice léxico real. Lema/transliteração devolvidos
+ * são os DO SERVIDOR (o do cliente é só dica para escolher a variante com
+ * sufixo, ex.: H7462 -> H7462B). Strong que não existe no léxico é rejeitado
+ * e nunca chega à IA nem ao cache.
+ */
+async function validateLemmas(
+  raw: unknown[],
+): Promise<{ valid: ValidatedLemma[]; rejected: string[]; lexUnavailable: boolean }> {
+  const requested: { strong: string; lemmaHint: string }[] = [];
+  const seen = new Set<string>();
+  for (const l of raw) {
+    const o = l as { strong?: unknown; lemma?: unknown };
+    const strong = typeof o?.strong === "string" ? o.strong.trim().toUpperCase() : "";
+    if (!/^[HG]\d{1,5}[A-Z]?$/.test(strong) || seen.has(strong)) continue;
+    seen.add(strong);
+    requested.push({
+      strong,
+      lemmaHint: typeof o?.lemma === "string" ? o.lemma.slice(0, 60) : "",
+    });
+    if (requested.length >= 16) break;
+  }
+  const chunks = new Map<string, Promise<Record<string, LexEntry> | null>>();
+  for (const r of requested) {
+    const num = Number(r.strong.slice(1).replace(/[A-Z]$/, ""));
+    const chunk = `${r.strong[0].toLowerCase()}${String(Math.floor(num / 100)).padStart(2, "0")}`;
+    if (!chunks.has(chunk)) chunks.set(chunk, loadLexShard(chunk));
+  }
+  const shardByChunk = new Map<string, Record<string, LexEntry> | null>();
+  for (const [chunk, pending] of chunks) shardByChunk.set(chunk, await pending);
+
+  const valid: ValidatedLemma[] = [];
+  const rejected: string[] = [];
+  let lexUnavailable = false;
+  for (const r of requested) {
+    const num = Number(r.strong.slice(1).replace(/[A-Z]$/, ""));
+    const chunk = `${r.strong[0].toLowerCase()}${String(Math.floor(num / 100)).padStart(2, "0")}`;
+    const shard = shardByChunk.get(chunk);
+    if (!shard) {
+      lexUnavailable = true;
+      rejected.push(r.strong);
+      continue;
+    }
+    let entry = shard[r.strong];
+    if (!entry && !/[A-Z]$/.test(r.strong)) {
+      // Strong base sem entrada própria: variantes com sufixo (H7462B...).
+      const variants = Object.entries(shard)
+        .filter(([k]) => new RegExp(`^${r.strong}[A-Z]$`).test(k))
+        .map(([, v]) => v);
+      entry = variants.find((v) => v[0] === r.lemmaHint) ??
+        variants.sort((a, b) => (b[2] ?? 0) - (a[2] ?? 0))[0];
+    }
+    if (!entry || typeof entry[0] !== "string" || !entry[0]) {
+      rejected.push(r.strong);
+      continue;
+    }
+    valid.push({ strong: r.strong, lemma: entry[0], translit: String(entry[1] ?? "") });
+  }
+  return { valid, rejected, lexUnavailable };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Teto de custo das chamadas de IA desta função (cache hit não consome).
+const TARGUM_BUDGET = { perDay: 400, globalPerDay: 8000 };
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "Método não permitido" }, 405);
@@ -284,24 +379,20 @@ Deno.serve(async (req) => {
 
     // Significados curtos em português dos lemas da família/raiz
     // (pedido do Rômulo, 26/12): gerados por IA ancorados no lema +
-    // transliteração + Strong, cache permanente por lema em
-    // admin_settings (targum_meaning3:<Strong>). Nenhuma glosa de
+    // transliteração + Strong DO ÍNDICE LÉXICO REAL (o que o cliente
+    // manda é conferido e descartado), cache permanente versionado em
+    // admin_settings (targum_meaning4:<Strong>). Nenhuma glosa de
     // dicionário de terceiros é usada.
     if (body?.mode === "meanings") {
       const raw = Array.isArray(body?.lemmas) ? body.lemmas : [];
-      const lemmas = raw
-        .map((l) => {
-          const o = l as { strong?: unknown; lemma?: unknown; translit?: unknown };
-          return {
-            strong: typeof o?.strong === "string" ? o.strong.slice(0, 12) : "",
-            lemma: typeof o?.lemma === "string" ? o.lemma.slice(0, 60) : "",
-            translit: typeof o?.translit === "string" ? o.translit.slice(0, 60) : "",
-          };
-        })
-        .filter((l) => /^[HG]\d+$/.test(l.strong) && l.lemma)
-        .slice(0, 16);
+      const { valid: lemmas, rejected, lexUnavailable } = await validateLemmas(raw);
       if (lemmas.length === 0) {
-        return jsonResponse({ error: "Lemas inválidos" }, 400);
+        return jsonResponse(
+          lexUnavailable
+            ? { error: "Índice léxico indisponível agora", kind: "lex_unavailable", rejected }
+            : { error: "Lemas inválidos", rejected },
+          lexUnavailable ? 502 : 400,
+        );
       }
       const meanings: Record<string, string> = {};
       // Homógrafos conhecidos: a IA confunde pela grafia mesmo com o
@@ -320,16 +411,20 @@ Deno.serve(async (req) => {
       const { data: savedRows } = await supabase
         .from("admin_settings")
         .select("key, value")
-        .in("key", lemmas.map((l) => `targum_meaning3:${l.strong}`));
+        .in("key", lemmas.map((l) => `targum_meaning4:${l.strong}`));
       for (const row of savedRows ?? []) {
         const m = (row.value as { meaning?: unknown })?.meaning;
         if (typeof m === "string" && m.trim()) {
-          const k = row.key.replace("targum_meaning3:", "");
+          const k = row.key.replace("targum_meaning4:", "");
           if (!meanings[k]) meanings[k] = m.trim();
         }
       }
       const missing = lemmas.filter((l) => !meanings[l.strong]);
       if (missing.length > 0) {
+        const budgetBlock = await checkAiBudget(
+          admin, identifier, "targum-chapter", TARGUM_BUDGET, corsHeaders,
+        );
+        if (budgetBlock) return budgetBlock;
         const response = await aiChatFetch({
           model: "google/gemini-3-flash-preview",
           messages: [
@@ -374,6 +469,7 @@ Deno.serve(async (req) => {
           const fresh = missing
             .map((l) => ({
               strong: l.strong,
+              lemma: l.lemma,
               meaning: typeof parsed.meanings?.[l.strong] === "string"
                 ? (parsed.meanings[l.strong] as string).trim().slice(0, 120)
                 : "",
@@ -383,8 +479,13 @@ Deno.serve(async (req) => {
           if (fresh.length > 0) {
             await supabase.from("admin_settings").upsert(
               fresh.map((f) => ({
-                key: `targum_meaning3:${f.strong}`,
-                value: { meaning: f.meaning, updated_at: new Date().toISOString() },
+                key: `targum_meaning4:${f.strong}`,
+                value: {
+                  meaning: f.meaning,
+                  lemma: f.lemma,
+                  version: 4,
+                  updated_at: new Date().toISOString(),
+                },
               })),
               { onConflict: "key" },
             );
@@ -393,7 +494,7 @@ Deno.serve(async (req) => {
           await response.text().catch(() => "");
         }
       }
-      return jsonResponse({ meanings, cached: missing.length === 0 });
+      return jsonResponse({ meanings, cached: missing.length === 0, rejected });
     }
 
     // Nuance da tradução (camada 5): IA só quando a pessoa toca no
@@ -401,23 +502,37 @@ Deno.serve(async (req) => {
     // nuance quando há sentido alternativo real no original.
     if (body?.mode === "nuance") {
       const verseNumber = Number(body?.verse);
-      const translation = typeof body?.translation === "string"
-        ? body.translation.slice(0, 2000)
-        : "";
       if (!Number.isInteger(verseNumber) || verseNumber < 1 || verseNumber > 200) {
         return jsonResponse({ error: "Versículo inválido" }, 400);
       }
-      const nuanceKey = `targum_nuance:${meta.code}:${chapter}:${verseNumber}`;
+      // Anti-envenenamento: a tradução que entra no prompt é a NOSSA,
+      // guardada no servidor — a que o cliente manda é ignorada por
+      // completo. Sem tradução fiel no cache (ex.: tela mostrando a KJA
+      // de apoio), não há nuance para analisar nem gravar.
+      const { cache: translationCache } = await readCache(supabase, meta.code, chapter);
+      const translation = translationCache.get(verseNumber)?.translation ?? "";
+      if (!translation) {
+        return jsonResponse(
+          { error: "Tradução fiel ainda não gerada para este versículo", kind: "translation_not_cached" },
+          409,
+        );
+      }
+      const translationHash = await sha256Hex(translation);
+      const nuanceKey = `targum_nuance2:${meta.code}:${chapter}:${verseNumber}`;
       const { data: saved } = await supabase
         .from("admin_settings")
         .select("value")
         .eq("key", nuanceKey)
         .maybeSingle();
       const savedValue = saved?.value as
-        | { hasNuance?: boolean; title?: string; explanation?: string }
+        | { hasNuance?: boolean; title?: string; explanation?: string; translation_hash?: string }
         | undefined;
-      if (savedValue && typeof savedValue.hasNuance === "boolean") {
-        return jsonResponse({ ...savedValue, cached: true });
+      if (
+        savedValue && typeof savedValue.hasNuance === "boolean" &&
+        savedValue.translation_hash === translationHash
+      ) {
+        const { translation_hash: _hash, ...publicSaved } = savedValue;
+        return jsonResponse({ ...publicSaved, cached: true });
       }
       const dataRes = await fetch(
         `${APP_ORIGIN}/targum/${meta.code.toLowerCase()}/${chapter}.json`,
@@ -430,6 +545,10 @@ Deno.serve(async (req) => {
       if (!verseData) {
         return jsonResponse({ error: "Versículo não está no texto original" }, 404);
       }
+      const budgetBlock = await checkAiBudget(
+        admin, identifier, "targum-chapter", TARGUM_BUDGET, corsHeaders,
+      );
+      if (budgetBlock) return budgetBlock;
       const response = await aiChatFetch({
         model: "google/gemini-3-flash-preview",
         messages: [
@@ -487,7 +606,15 @@ Deno.serve(async (req) => {
           : "",
       };
       await supabase.from("admin_settings").upsert(
-        { key: nuanceKey, value: { ...result, updated_at: new Date().toISOString() } },
+        {
+          key: nuanceKey,
+          value: {
+            ...result,
+            version: 2,
+            translation_hash: translationHash,
+            updated_at: new Date().toISOString(),
+          },
+        },
         { onConflict: "key" },
       );
       return jsonResponse({
@@ -571,6 +698,11 @@ Deno.serve(async (req) => {
         cache_source: source,
       });
     }
+
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, "targum-chapter", TARGUM_BUDGET, corsHeaders,
+    );
+    if (budgetBlock) return budgetBlock;
 
     const langLabel = meta.testament === "NT"
       ? "grego koiné"

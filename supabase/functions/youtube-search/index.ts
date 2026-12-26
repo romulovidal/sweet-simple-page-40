@@ -1,5 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import {
+  checkRateLimit,
+  checkAiBudget,
+  rateLimitResponse,
+  getClientIdentifier,
+  getRequestUserId,
+  createAdminClient,
+} from "../_shared/rate-limit.ts";
 
 const API_KEY = Deno.env.get("YOUTUBE_API_KEY");
 
@@ -40,7 +48,7 @@ Deno.serve(async (req) => {
     const { number, title } = await req.json().catch(() => ({}));
     const n = Number(number);
     const t = typeof title === "string" ? title.trim() : "";
-    if (!Number.isFinite(n) || n <= 0 || !t) {
+    if (!Number.isFinite(n) || n <= 0 || n > 1000 || !t || t.length > 200) {
       return json({ error: "Parâmetros inválidos" }, 400);
     }
 
@@ -80,6 +88,18 @@ Deno.serve(async (req) => {
         console.error("[youtube-search] persistent cache read failed", (error as Error)?.message);
       }
     }
+
+    // Teto de quota da API do YouTube: só conta quando vai ao provedor
+    // (cache de memória/banco acima já retornou sem custo).
+    const userId = await getRequestUserId(req);
+    const identifier = getClientIdentifier(req, userId);
+    const admin = createAdminClient();
+    const rl = await checkRateLimit(admin, identifier, "youtube-search", 20, 60);
+    if (!rl.allowed) return rateLimitResponse(rl, corsHeaders);
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, "youtube-search", { perDay: 300, globalPerDay: 3000 }, corsHeaders,
+    );
+    if (budgetBlock) return budgetBlock;
 
     const padded = String(n).padStart(2, "0");
     const q = `${padded} ${t} harpa cristã`;

@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import {
   checkRateLimit,
+  checkAiBudget,
   rateLimitResponse,
   getClientIdentifier,
   getRequestUserId,
@@ -28,9 +29,17 @@ serve(async (req) => {
     const body = await req.json();
     const { reference, text, mode } = body;
     
-    if (!reference || !text) {
+    if (!reference || !text || typeof text !== "string" || typeof reference !== "string") {
       return new Response(JSON.stringify({ error: "reference and text are required" }), {
         status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Teto de entrada (custo): passagem longa cabe; livro inteiro, não.
+    if (text.length > 20000 || reference.length > 200) {
+      return new Response(JSON.stringify({ error: "Texto muito longo para esta ferramenta." }), {
+        status: 413,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -41,6 +50,12 @@ serve(async (req) => {
     const admin = createAdminClient();
     const rl = await checkRateLimit(admin, identifier, `exegetai:${mode ?? "exegesis"}`, 15, 60);
     if (!rl.allowed) return rateLimitResponse(rl, corsHeaders);
+
+    // Teto de custo diário (por usuário/IP e global), fail-closed.
+    const budgetBlock = await checkAiBudget(
+      admin, identifier, "exegetai", { perDay: 200, globalPerDay: 4000 }, corsHeaders,
+    );
+    if (budgetBlock) return budgetBlock;
 
     const XAI_API_KEY = Deno.env.get("XAI_API_KEY");
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");

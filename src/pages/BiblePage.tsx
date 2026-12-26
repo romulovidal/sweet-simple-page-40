@@ -15,6 +15,7 @@ import {
 import { isRedLetterVerse } from "@/data/redLetterVerses";
 import { ChevronLeft, Search, BookmarkPlus, Share2, Loader2, ImageIcon, X, Palette, Ban, ChevronDown, GitCompareArrows, Monitor, Settings, StickyNote, Sparkles, ArrowRight, BookOpen } from "lucide-react";
 import { parseBibleReference, normalizeSearchText } from "@/lib/bibleSearch";
+import { verifySmartVerses, type SmartVerse } from "@/lib/smartSearchVerify";
 import { supabase } from "@/integrations/supabase/client";
 import { useLocalStorage, type SavedVerse, type ReadingProgress, type StreakData, type HighlightedVerse, updateStreak } from "@/hooks/useLocalStorage";
 import { toast } from "sonner";
@@ -138,7 +139,7 @@ const BiblePage = () => {
   const [verseHitsLoading, setVerseHitsLoading] = useState(false);
   const [otherVersionHits, setOtherVersionHits] = useState<{ versionId: string; results: { reference: string; text: string; bookAbbrev: string; chapter: number; verse: number }[] }[]>([]);
   const [searchingOtherVersions, setSearchingOtherVersions] = useState(false);
-  const [smartResults, setSmartResults] = useState<{ ref: string; text: string; explanation: string }[] | null>(null);
+  const [smartResults, setSmartResults] = useState<SmartVerse[] | null>(null);
   const [smartLoading, setSmartLoading] = useState(false);
   const [smartError, setSmartError] = useState<string | null>(null);
   const [verses, setVerses] = useState<BibleVerse[]>([]);
@@ -367,16 +368,19 @@ const BiblePage = () => {
           : Array.isArray((parsed as { results?: unknown[] })?.results)
             ? (parsed as { results: unknown[] }).results
             : [];
-      const clean = (arr as { ref?: string; text?: string; explanation?: string }[])
-        .filter((r) => r && typeof r.ref === "string" && typeof r.text === "string")
-        .map((r) => ({ ref: r.ref!, text: r.text!, explanation: r.explanation ?? "" }));
+      // Conferência na Bíblia real: o texto da IA é descartado e trocado
+      // pelo versículo de verdade (versão que a pessoa está lendo);
+      // referência inventada some da lista (auditoria 26/12, item 4).
+      const clean = await verifySmartVerses(arr, (abbrev, chapter) =>
+        getChapter(abbrev, chapter, bibleVersion),
+      );
       setSmartResults(clean);
     } catch (e) {
       setSmartError(e instanceof Error ? e.message : "Erro ao buscar com IA");
     } finally {
       setSmartLoading(false);
     }
-  }, [smartLoading, trimmedSearch]);
+  }, [smartLoading, trimmedSearch, bibleVersion]);
 
   // Voltar com a busca aberta limpa a busca antes de sair da Bíblia.
   useBackHandler(isSearching && step.kind === "books", () => setSearch(""));
@@ -1867,14 +1871,10 @@ const BiblePage = () => {
             {smartResults && smartResults.length > 0 && (
               <div className="space-y-2 mt-3">
                 {smartResults.map((r, idx) => {
-                  const parsed = parseBibleReference(r.ref);
                   return (
                     <button
                       key={`${r.ref}-${idx}`}
-                      onClick={() => {
-                        if (parsed) openReference(parsed.book.apiAbbrev, parsed.chapter, parsed.verse);
-                      }}
-                      disabled={!parsed}
+                      onClick={() => openReference(r.bookAbbrev, r.chapter, r.verse)}
                       className="w-full text-left p-3 rounded-xl bg-dark-card active:bg-dark-card-hover transition-colors disabled:opacity-70"
                     >
                       <p className="text-xs font-semibold text-primary mb-1">{r.ref}</p>

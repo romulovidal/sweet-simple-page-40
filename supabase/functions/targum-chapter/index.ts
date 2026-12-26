@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
     // Significados curtos em português dos lemas da família/raiz
     // (pedido do Rômulo, 26/12): gerados por IA ancorados no lema +
     // transliteração + Strong, cache permanente por lema em
-    // admin_settings (targum_meaning:<Strong>). Nenhuma glosa de
+    // admin_settings (targum_meaning2:<Strong>). Nenhuma glosa de
     // dicionário de terceiros é usada.
     if (body?.mode === "meanings") {
       const raw = Array.isArray(body?.lemmas) ? body.lemmas : [];
@@ -307,11 +307,11 @@ Deno.serve(async (req) => {
       const { data: savedRows } = await supabase
         .from("admin_settings")
         .select("key, value")
-        .in("key", lemmas.map((l) => `targum_meaning:${l.strong}`));
+        .in("key", lemmas.map((l) => `targum_meaning2:${l.strong}`));
       for (const row of savedRows ?? []) {
         const m = (row.value as { meaning?: unknown })?.meaning;
         if (typeof m === "string" && m.trim()) {
-          meanings[row.key.replace("targum_meaning:", "")] = m.trim();
+          meanings[row.key.replace("targum_meaning2:", "")] = m.trim();
         }
       }
       const missing = lemmas.filter((l) => !meanings[l.strong]);
@@ -326,6 +326,7 @@ Deno.serve(async (req) => {
                 "Para cada lema recebido (forma de dicionário no original, transliteração e número de Strong), " +
                 "dê o SIGNIFICADO CURTO em português brasileiro: 2 a 6 palavras, os sentidos principais separados por vírgula " +
                 "(ex.: 'guardar, vigiar, preservar'). Se for nome próprio, responda 'nome próprio' seguido de quem/o quê é, curto. " +
+                "ATENÇÃO a homógrafos: a mesma grafia pode ser palavras diferentes — desambigue pelo número de Strong exato e pela transliteração (verbo x substantivo, ex.: pastorear x mal). " +
                 "Sem explicação longa, sem inglês, sem transliteração repetida. " +
                 'Retorne APENAS JSON válido: {"meanings":{"H1234":"...","G5678":"..."}} com TODOS os Strong pedidos.',
             },
@@ -368,7 +369,7 @@ Deno.serve(async (req) => {
           if (fresh.length > 0) {
             await supabase.from("admin_settings").upsert(
               fresh.map((f) => ({
-                key: `targum_meaning:${f.strong}`,
+                key: `targum_meaning2:${f.strong}`,
                 value: { meaning: f.meaning, updated_at: new Date().toISOString() },
               })),
               { onConflict: "key" },

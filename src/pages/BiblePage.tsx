@@ -1310,6 +1310,20 @@ const BiblePage = () => {
                 appVerseNumbers={verses.map((v) => v.number)}
                 onShareVerse={handleShareTargumVerse}
                 selectedVerses={selectedVerses}
+                highlightColors={
+                  new Map(
+                    highlights
+                      .filter((h) =>
+                        h.reference.startsWith(
+                          `${selectedBook.name} ${selectedChapter}:`,
+                        ),
+                      )
+                      .map((h) => [
+                        Number(h.reference.split(":").pop()),
+                        h.color,
+                      ]),
+                  )
+                }
                 onToggleVerse={toggleVerseSelection}
                 onShareDataChange={setTargumLayers}
                 onOpenVerse={(abbrev, ch, v) => go(readingStep(abbrev, ch, v))}

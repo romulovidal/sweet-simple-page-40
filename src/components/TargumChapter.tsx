@@ -41,6 +41,8 @@ interface TargumChapterProps {
   onShareVerse: (verse: TargumShareVerse) => void;
   /** Seleção compartilhada com a leitura normal (ferramentas da Bíblia). */
   selectedVerses: Set<number>;
+  /** Cor de destaque salva por versículo (Destacar da barra). */
+  highlightColors?: Map<number, string>;
   onToggleVerse: (verseNumber: number) => void;
   /** Camadas atuais por versículo, para compartilhar os marcados. */
   onShareDataChange: (data: Map<number, TargumShareVerse>) => void;
@@ -68,6 +70,7 @@ const TargumChapter = ({
   appVerseNumbers,
   onShareVerse,
   selectedVerses,
+  highlightColors,
   onToggleVerse,
   onShareDataChange,
   onOpenVerse,
@@ -407,11 +410,27 @@ const TargumChapter = ({
             key={n}
             id={n > 0 ? `verse-${n}` : undefined}
             onClick={() => { if (!isTitle) onToggleVerse(n); }}
+            aria-pressed={!isTitle ? isSelected : undefined}
             className={`rounded-2xl border-2 px-4 py-4 shadow-sm cursor-pointer transition-all ${
               isSelected
-                ? "border-amber-400 bg-amber-500/20 ring-4 ring-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
+                ? "border-amber-400 bg-amber-500/20 ring-4 ring-amber-400/60"
                 : "border-[hsl(var(--dark-card-hover))] bg-dark-card"
             }`}
+            style={
+              isSelected
+                ? {
+                    borderColor: "#f59e0b",
+                    backgroundColor: "rgba(245,158,11,0.22)",
+                    boxShadow:
+                      "0 0 0 3px rgba(245,158,11,0.55), 0 0 24px rgba(245,158,11,0.35)",
+                  }
+                : highlightColors?.get(n)
+                  ? {
+                      borderColor: highlightColors.get(n),
+                      boxShadow: `inset 6px 0 0 0 ${highlightColors.get(n)}`,
+                    }
+                  : undefined
+            }
           >
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
@@ -419,6 +438,14 @@ const TargumChapter = ({
                 {isSelected && (
                   <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-black normal-case tracking-normal">
                     <Check className="w-3 h-3" /> marcado
+                  </span>
+                )}
+                {!isSelected && highlightColors?.get(n) && (
+                  <span
+                    className="ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-black normal-case tracking-normal"
+                    style={{ backgroundColor: highlightColors.get(n) }}
+                  >
+                    destacado
                   </span>
                 )}
               </p>
@@ -456,12 +483,14 @@ const TargumChapter = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      // Tocar na palavra também marca o versículo: é a maior
-                      // área do cartão e antes o toque não destacava nada.
-                      if (!isSelected) onToggleVerse(n);
-                      setWordInfo((cur) =>
-                        cur?.verse === n && cur?.index === wi ? null : { verse: n, index: wi },
-                      );
+                      // Tocar na palavra marca o versículo (maior área do
+                      // cartão). Tocar de novo na MESMA palavra fecha a
+                      // aula e desmarca; tocar noutra palavra do mesmo
+                      // versículo só troca a aula, sem desmarcar.
+                      const sameWord =
+                        wordInfo?.verse === n && wordInfo?.index === wi;
+                      if (!isSelected || sameWord) onToggleVerse(n);
+                      setWordInfo(sameWord ? null : { verse: n, index: wi });
                     }}
                     className={`rounded px-0.5 transition-colors ${
                       wordInfo?.verse === n && wordInfo?.index === wi

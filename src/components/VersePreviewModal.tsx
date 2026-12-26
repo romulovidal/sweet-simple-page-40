@@ -237,7 +237,16 @@ const VersePreviewModal = ({
   return createPortal(
     <div
       className="fixed inset-0 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
-      style={{ zIndex: 9999, height: "100dvh", touchAction: "pan-y" }}
+      style={{
+        zIndex: 9999,
+        height: "100dvh",
+        touchAction: "pan-y",
+        // A folha das Conexões é um diálogo modal (Radix): ela põe
+        // pointer-events:none no body e só o conteúdo dela recebe
+        // toque. Este modal vive num portal fora dela, então herdava
+        // o none — aparecia por cima, mas o X não respondia.
+        pointerEvents: "auto",
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -281,7 +290,7 @@ const VersePreviewModal = ({
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl bg-[hsl(var(--dark-card))] active:scale-95 shrink-0"
+            className="p-3 -m-1 rounded-xl bg-[hsl(var(--dark-card))] active:scale-95 shrink-0"
             aria-label="Fechar"
           >
             <X className="w-4 h-4 text-dark-muted" />

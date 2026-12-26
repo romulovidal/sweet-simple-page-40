@@ -45,3 +45,6 @@ verify_jwt = false
 
 [functions.preview]
 verify_jwt = false
+
+[functions.targum-chapter]
+verify_jwt = false

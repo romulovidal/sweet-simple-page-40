@@ -49,6 +49,7 @@ function isCacheableRequest(requestUrl) {
     requestUrl.pathname === "/" ||
     requestUrl.pathname.indexOf("/assets/") === 0 ||
     requestUrl.pathname.indexOf("/biblias/") === 0 ||
+    requestUrl.pathname.indexOf("/targum/") === 0 ||
     requestUrl.pathname.indexOf("/harpa/") === 0 ||
     requestUrl.pathname.indexOf("/metarguem/") === 0 ||
     requestUrl.pathname === "/manifest.json" ||
@@ -59,7 +60,8 @@ function isCacheableRequest(requestUrl) {
 }
 
 function isBibleRequest(requestUrl) {
-  return requestUrl.pathname.indexOf("/biblias/") === 0;
+  return requestUrl.pathname.indexOf("/biblias/") === 0 ||
+    requestUrl.pathname.indexOf("/targum/") === 0;
 }
 
 function isHarpaRequest(requestUrl) {

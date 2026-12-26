@@ -70,20 +70,31 @@ Deno.serve(async (req) => {
   const firstVerse = verses.length ? Math.min(...verses) : null;
   const bookLabel = data.book_name ?? data.book_abbrev.toUpperCase();
   const reference = `${bookLabel} ${data.chapter}:${versesParam}`;
-  const versionLabel = data.version ? ` (${data.version})` : "";
+  // Compartilhamento do Modo Targum: version="Targum" e o snippet traz as
+  // três camadas (original, transliteração, tradução fiel), uma por linha.
+  const isTargum = data.version === "Targum";
+  const versionLabel = isTargum
+    ? " — Modo Targum"
+    : data.version
+      ? ` (${data.version})`
+      : "";
   const title = `${reference}${versionLabel} — Bíblia do Atalaia`;
-  const rawSnippet = (data.text_snippet ?? "").replace(/\s+/g, " ").trim();
-  const description = rawSnippet
-    ? rawSnippet.length > 200
-      ? rawSnippet.slice(0, 197) + "…"
-      : rawSnippet
-    : `Leia ${reference} na Bíblia do Atalaia.`;
+  const rawSnippet = (data.text_snippet ?? "").trim();
+  const flatSnippet = rawSnippet.replace(/\s+/g, " ").trim();
+  const descLimit = isTargum ? 500 : 200;
+  const description = flatSnippet
+    ? flatSnippet.length > descLimit
+      ? flatSnippet.slice(0, descLimit - 3) + "…"
+      : flatSnippet
+    : isTargum
+      ? `Leia ${reference} no original, com transliteração e tradução fiel, no Modo Targum da Bíblia do Atalaia.`
+      : `Leia ${reference} na Bíblia do Atalaia.`;
 
   const appUrl = `${APP_ORIGIN}/biblia?book=${encodeURIComponent(
     data.book_abbrev,
   )}&chapter=${data.chapter}${
     firstVerse ? `&verse=${firstVerse}` : ""
-  }&verses=${encodeURIComponent(versesParam)}`;
+  }&verses=${encodeURIComponent(versesParam)}${isTargum ? "&targum=1" : ""}`;
   const shareUrl = `${APP_ORIGIN}/v/${slug}`;
   const canonicalUrl = shareUrl;
   const ogImage = `${FUNC_ORIGIN}/og/${slug}.png`;
@@ -133,9 +144,17 @@ Deno.serve(async (req) => {
 </head>
 <body>
 <div class="wrap">
-  <div class="ref">Bíblia do Atalaia${escapeHtml(versionLabel)}</div>
+  <div class="ref">${isTargum ? "א Modo Targum — Bíblia do Atalaia" : `Bíblia do Atalaia${escapeHtml(versionLabel)}`}</div>
   <h1>${escapeHtml(reference)}</h1>
-  ${rawSnippet ? `<blockquote>${escapeHtml(rawSnippet)}</blockquote>` : ""}
+  ${
+    rawSnippet
+      ? `<blockquote>${
+          isTargum
+            ? escapeHtml(rawSnippet).replace(/\n/g, "<br />")
+            : escapeHtml(flatSnippet)
+        }</blockquote>`
+      : ""
+  }
   <a href="${escapeHtml(appUrl)}">Abrir no app</a>
 </div>
 ${

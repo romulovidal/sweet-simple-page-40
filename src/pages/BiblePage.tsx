@@ -22,6 +22,7 @@ import BibleEpigraph from "@/components/BibleEpigraph";
 import BibleVersionPicker from "@/components/BibleVersionPicker";
 import VerseImageGenerator from "@/components/VerseImageGenerator";
 import VerseCompare from "@/components/VerseCompare";
+import TargumChapter, { type TargumShareVerse } from "@/components/TargumChapter";
 import ShareMenu from "@/components/ShareMenu";
 import ExegetAI from "@/components/ExegetAI";
 import AIChapterSummary from "@/components/ai/AIChapterSummary";
@@ -91,6 +92,15 @@ const BiblePage = () => {
   const { isAdmin, isAuxiliar } = useIsAdmin();
   const [showPresentation, setShowPresentation] = useState(false);
   const [readingMode, setReadingMode] = useState(false);
+  // Modo Targum: capítulo inteiro no original (hebraico/grego) com
+  // transliteração e tradução fiel. Link compartilhado chega com
+  // &targum=1 e abre já ligado.
+  const [targumMode, setTargumMode] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("targum") === "1",
+  );
+  const targumAnchorRef = useRef<{ verse: number | null; scrollY: number } | null>(null);
 
   // Modo leitura: esconde a navegação inferior (foco total) enquanto ativo.
   useEffect(() => {
@@ -160,6 +170,9 @@ const BiblePage = () => {
   useBackHandler(showPresentation, () => setShowPresentation(false));
   useBackHandler(!!imageVerse, () => setImageVerse(null));
   useBackHandler(readingMode, () => setReadingMode(false));
+  // Voltar um passo com o Targum ligado só desliga o modo (a leitura
+  // continua no capítulo); o próximo voltar anda o passo normal.
+  useBackHandler(targumMode, () => setTargumMode(false));
 
   // A tela segue o passo da URL (avanço, voltar e deep-link passam
   // todos por aqui). Passo inválido volta para a lista de livros.
@@ -744,6 +757,87 @@ const BiblePage = () => {
     setShowShareMenu(true);
   };
 
+  // Liga/desliga o Modo Targum mantendo a posição: guarda o versículo que
+  // está no topo da tela e rola até ele no outro modo.
+  const toggleTargumMode = () => {
+    let anchorVerse: number | null = null;
+    document.querySelectorAll('[id^="verse-"]').forEach((el) => {
+      const n = Number(el.id.replace("verse-", ""));
+      if (Number.isInteger(n) && el.getBoundingClientRect().top <= 180) {
+        anchorVerse = n;
+      }
+    });
+    targumAnchorRef.current = { verse: anchorVerse, scrollY: window.scrollY };
+    setSelectedVerses(new Set());
+    setTargumMode((on) => !on);
+  };
+
+  useEffect(() => {
+    const anchor = targumAnchorRef.current;
+    if (!anchor) return;
+    targumAnchorRef.current = null;
+    const restore = () => {
+      const el = anchor.verse
+        ? document.getElementById(`verse-${anchor.verse}`)
+        : null;
+      if (el) {
+        window.scrollTo({
+          top: el.getBoundingClientRect().top + window.scrollY - 140,
+        });
+      } else {
+        window.scrollTo({ top: anchor.scrollY });
+      }
+    };
+    const frame = window.requestAnimationFrame(restore);
+    const timer = window.setTimeout(restore, 350);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [targumMode]);
+
+  // Compartilhar no Modo Targum: as três camadas + referência + link
+  // curto próprio (version="Targum" => preview do Targum e abertura já
+  // no original, via /v/ existente).
+  const handleShareTargumVerse = async (share: TargumShareVerse) => {
+    if (!selectedBook || !selectedChapter) return;
+    const reference = `${selectedBook.name} ${selectedChapter}:${share.verse}`;
+    trackEvent("verse_share", {
+      book: selectedBook.apiAbbrev,
+      chapter: selectedChapter,
+      verse: share.verse,
+    });
+    const longLink = `${APP_URL}/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}&verse=${share.verse}&verses=${share.verse}&targum=1`;
+    const snippet =
+      `${share.original}\n${share.transliteration}\n${share.translation}`.slice(0, 1100);
+    const shortLink = await createShortVerseLink({
+      bookAbbrev: selectedBook.apiAbbrev,
+      chapter: selectedChapter,
+      verses: [share.verse],
+      fallbackLong: longLink,
+      textSnippet: snippet,
+      bookName: selectedBook.name,
+      version: "Targum",
+    });
+    const shareText =
+      `${reference} — Modo Targum\n\n${share.original}\n${share.transliteration}\n\n` +
+      `"${share.translation}"\n\n📖 Leia no original: ${shortLink}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${reference} — Modo Targum`,
+          text: shareText,
+          url: shortLink,
+        });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+    }
+    setShareMenuText(shareText);
+    setShowShareMenu(true);
+  };
+
   const isVerseSaved = (verse: BibleVerse) => {
     if (!selectedBook || !selectedChapter) return false;
     const reference = `${selectedBook.name} ${selectedChapter}:${verse.number}`;
@@ -871,6 +965,32 @@ const BiblePage = () => {
             </div>
           )}
         </header>
+
+        {/* Controles da leitura: pílula do Modo Targum (capítulo inteiro,
+            sem selecionar versículo; acende dourado ligado) */}
+        {!readingMode && (
+          <div className="px-5 pt-3 max-w-6xl mx-auto w-full lg:px-8 flex items-center gap-3 flex-wrap">
+            <button
+              onClick={toggleTargumMode}
+              aria-pressed={targumMode}
+              title="Ler o capítulo no texto original, com transliteração e tradução fiel"
+              className={
+                targumMode
+                  ? "inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-400 border border-amber-500 text-black text-sm font-bold shadow-[0_6px_24px_-8px_rgba(251,191,36,0.8)] active:scale-95 transition"
+                  : "inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-dark-card border border-amber-600/40 text-amber-700 dark:text-amber-300 text-sm font-semibold active:scale-95 transition"
+              }
+            >
+              <span aria-hidden="true" className="text-base leading-none">א</span>
+              Modo Targum
+            </button>
+            {targumMode && (
+              <span className="text-xs text-dark-muted">
+                Original + transliteração + tradução fiel — toque de novo para
+                voltar à leitura normal.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Botão flutuante para sair do modo leitura */}
         {readingMode && (
@@ -1121,6 +1241,15 @@ const BiblePage = () => {
                 <p className="text-xs text-dark-muted mt-0.5">{verses.length} versículos</p>
               </div>
             </div>
+            {targumMode ? (
+              <TargumChapter
+                bookAbbrev={selectedBook.apiAbbrev}
+                bookName={selectedBook.name}
+                chapter={selectedChapter}
+                appVerseNumbers={verses.map((v) => v.number)}
+                onShareVerse={handleShareTargumVerse}
+              />
+            ) : (
             <div className="space-y-1 animate-fade-in">
               {verses.map((verse) => {
                 const verseEpigraphs = epigraphs.filter((epigraph) => epigraph.displayVerse === verse.number);
@@ -1163,6 +1292,7 @@ const BiblePage = () => {
                 );
               })}
             </div>
+            )}
             </>
             )}
 

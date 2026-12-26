@@ -46,6 +46,8 @@ const VerseShareRedirect = () => {
       });
       if (firstVerse) params.set("verse", String(firstVerse));
       if (versesParam) params.set("verses", versesParam);
+      // Link do Modo Targum abre a leitura já no original.
+      if (data.version === "Targum") params.set("targum", "1");
 
       // Delay redirect to allow meta tags to be read by simple crawlers
       // though Helmet works best for JS-enabled ones.

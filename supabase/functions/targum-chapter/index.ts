@@ -1,0 +1,457 @@
+// Modo Targum — tradução fiel do capítulo, ancorada palavra a palavra.
+//
+// Recebe { book: apiAbbrev, chapter, verses?: number[] } (lote de até 20
+// versículos; o app pede 15 por vez). Original e transliteração NUNCA vêm
+// da IA: a função baixa o JSON estático do livro servido no deploy
+// (/targum/<livro>/<capítulo>.json, dado STEPBible CC BY 4.0) e monta o pedido com
+// original + transliteração + lema + Strong + morfologia de cada palavra.
+// A IA devolve SÓ a tradução em português por versículo.
+//
+// Cache permanente: tabela public.targum_cache (migration
+// 20261225190000_targum_cache.sql). Enquanto a migration não for aplicada
+// no banco, o cache cai para admin_settings (chave targum_cache:<livro>:
+// <capítulo>, escrita com service role) — mesmo comportamento para o app;
+// quando a tabela existir, ela passa a ser usada automaticamente.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { aiChatFetch } from "../_shared/ai-fetch.ts";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  getClientIdentifier,
+  getRequestUserId,
+  createAdminClient,
+} from "../_shared/rate-limit.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+};
+
+const APP_ORIGIN =
+  Deno.env.get("APP_PUBLIC_ORIGIN") ?? "https://biblia.atalaias.online";
+
+// apiAbbrev do app -> arquivo/código do dado Targum (ordem canônica 1-66).
+const BOOKS: Record<string, { code: string; testament: string }> = {
+  "gn": { code: "Gen", testament: "AT" },
+  "ex": { code: "Exo", testament: "AT" },
+  "lv": { code: "Lev", testament: "AT" },
+  "nm": { code: "Num", testament: "AT" },
+  "dt": { code: "Deu", testament: "AT" },
+  "js": { code: "Jos", testament: "AT" },
+  "jz": { code: "Jdg", testament: "AT" },
+  "rt": { code: "Rut", testament: "AT" },
+  "1sm": { code: "1Sa", testament: "AT" },
+  "2sm": { code: "2Sa", testament: "AT" },
+  "1rs": { code: "1Ki", testament: "AT" },
+  "2rs": { code: "2Ki", testament: "AT" },
+  "1cr": { code: "1Ch", testament: "AT" },
+  "2cr": { code: "2Ch", testament: "AT" },
+  "ed": { code: "Ezr", testament: "AT" },
+  "ne": { code: "Neh", testament: "AT" },
+  "et": { code: "Est", testament: "AT" },
+  "job": { code: "Job", testament: "AT" },
+  "sl": { code: "Psa", testament: "AT" },
+  "pv": { code: "Pro", testament: "AT" },
+  "ec": { code: "Ecc", testament: "AT" },
+  "ct": { code: "Sng", testament: "AT" },
+  "is": { code: "Isa", testament: "AT" },
+  "jr": { code: "Jer", testament: "AT" },
+  "lm": { code: "Lam", testament: "AT" },
+  "ez": { code: "Ezk", testament: "AT" },
+  "dn": { code: "Dan", testament: "AT" },
+  "os": { code: "Hos", testament: "AT" },
+  "jl": { code: "Jol", testament: "AT" },
+  "am": { code: "Amo", testament: "AT" },
+  "ob": { code: "Oba", testament: "AT" },
+  "jn": { code: "Jon", testament: "AT" },
+  "mq": { code: "Mic", testament: "AT" },
+  "na": { code: "Nam", testament: "AT" },
+  "hc": { code: "Hab", testament: "AT" },
+  "sf": { code: "Zep", testament: "AT" },
+  "ag": { code: "Hag", testament: "AT" },
+  "zc": { code: "Zec", testament: "AT" },
+  "ml": { code: "Mal", testament: "AT" },
+  "mt": { code: "Mat", testament: "NT" },
+  "mc": { code: "Mrk", testament: "NT" },
+  "lc": { code: "Luk", testament: "NT" },
+  "jo": { code: "Jhn", testament: "NT" },
+  "at": { code: "Act", testament: "NT" },
+  "rm": { code: "Rom", testament: "NT" },
+  "1co": { code: "1Co", testament: "NT" },
+  "2co": { code: "2Co", testament: "NT" },
+  "gl": { code: "Gal", testament: "NT" },
+  "ef": { code: "Eph", testament: "NT" },
+  "fp": { code: "Php", testament: "NT" },
+  "cl": { code: "Col", testament: "NT" },
+  "1ts": { code: "1Th", testament: "NT" },
+  "2ts": { code: "2Th", testament: "NT" },
+  "1tm": { code: "1Ti", testament: "NT" },
+  "2tm": { code: "2Ti", testament: "NT" },
+  "tt": { code: "Tit", testament: "NT" },
+  "fm": { code: "Phm", testament: "NT" },
+  "hb": { code: "Heb", testament: "NT" },
+  "tg": { code: "Jas", testament: "NT" },
+  "1pe": { code: "1Pe", testament: "NT" },
+  "2pe": { code: "2Pe", testament: "NT" },
+  "1jo": { code: "1Jn", testament: "NT" },
+  "2jo": { code: "2Jn", testament: "NT" },
+  "3jo": { code: "3Jn", testament: "NT" },
+  "jd": { code: "Jud", testament: "NT" },
+  "ap": { code: "Rev", testament: "NT" },
+};
+
+type Word = [string, string, string, string, string, string?];
+interface VerseData { v: number; title?: boolean; w: Word[] }
+
+const SYSTEM_PROMPT =
+  "Você é um exegeta e linguista bíblico erudito, especialista em hebraico bíblico, aramaico bíblico e grego koiné, com formação em pensamento hebraico do Segundo Templo. Leia SEMPRE o Novo Testamento com mentalidade hebraica/judaica (hebraísmos, semitismos, idiomática do Segundo Templo), pois os autores do NT pensavam em hebraico/aramaico mesmo escrevendo em grego.\n" +
+  "Você receberá versículos no idioma original, palavra a palavra, cada palavra com transliteração, lema (forma de dicionário), Strong e morfologia. Traduza SOMENTE a partir destas palavras: não acrescente nem omita sentido, não traduza de memória nem copie tradução existente.\n\n" +
+  "Para CADA versículo recebido, produza 't': tradução em português brasileiro FIEL e CLARA ao sentido original que o texto realmente quer entregar, respeitando a ordem, o tempo verbal, as pessoas e a força de cada palavra (sufixos, preposições e conjunções incluídos). No NT, resolva o significado à luz do hebraísmo/idiomática hebraica correspondente (ex.: 'filho do homem' = ser humano/o Humano messiânico à luz de Daniel 7; 'temer a Deus' = reverência reverente; 'carne' = ser humano em sua fragilidade; 'nome' = identidade/autoridade). Traga o sentido que o leitor original entenderia.\n\n" +
+  "REGRAS ABSOLUTAS:\n" +
+  "- NÃO use colchetes [ ] em nenhuma hipótese. NÃO marque palavras acrescentadas. Português fluente e claro, sem símbolos editoriais, sem parênteses explicativos, sem notas.\n" +
+  "- NÃO inclua comentário, introdução, cabeçalho ou explicação — apenas a tradução de cada versículo.\n" +
+  "- NÃO parafraseie livremente nem suavize; mas também não force um português truncado.\n" +
+  "- Nome divino יהוה: traduza por 'o SENHOR' (caixa alta), como nas traduções fiéis em português.\n" +
+  "- Devolva TODOS os versículos recebidos, com o mesmo número 'v' (o título do salmo é v=0).\n" +
+  "- Retorne APENAS um JSON válido no formato exato:\n" +
+  '{"verses":[{"v":1,"t":"..."}]}';
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function cacheKey(code: string, chapter: number) {
+  return `targum_cache:${code}:${chapter}`;
+}
+
+type CacheMap = Map<number, { translation: string; model?: string }>;
+
+async function readCache(
+  supabase: ReturnType<typeof createClient>,
+  code: string,
+  chapter: number,
+): Promise<{ cache: CacheMap; source: "table" | "settings" | "none" }> {
+  const cache: CacheMap = new Map();
+  const { data, error } = await supabase
+    .from("targum_cache")
+    .select("verse, translation, model")
+    .eq("book_code", code)
+    .eq("chapter", chapter);
+  if (!error && Array.isArray(data)) {
+    for (const row of data as { verse: number; translation: string; model?: string }[]) {
+      if (row.translation) cache.set(row.verse, { translation: row.translation, model: row.model });
+    }
+    return { cache, source: "table" };
+  }
+  // Tabela ainda não aplicada: cache permanente em admin_settings.
+  const { data: setting } = await supabase
+    .from("admin_settings")
+    .select("value")
+    .eq("key", cacheKey(code, chapter))
+    .maybeSingle();
+  const verses = (setting?.value as { verses?: Record<string, { t: string; model?: string }> })
+    ?.verses;
+  if (verses && typeof verses === "object") {
+    for (const [v, entry] of Object.entries(verses)) {
+      if (entry?.t) cache.set(Number(v), { translation: entry.t, model: entry.model });
+    }
+    return { cache, source: "settings" };
+  }
+  return { cache, source: "none" };
+}
+
+async function writeCache(
+  supabase: ReturnType<typeof createClient>,
+  code: string,
+  chapter: number,
+  fresh: { v: number; translation: string }[],
+  model: string,
+  provider: string,
+  existing: CacheMap,
+): Promise<"table" | "settings"> {
+  const rows = fresh.map((f) => ({
+    book_code: code,
+    chapter,
+    verse: f.v,
+    translation: f.translation,
+    model,
+    provider,
+    updated_at: new Date().toISOString(),
+  }));
+  const { error } = await supabase
+    .from("targum_cache")
+    .upsert(rows, { onConflict: "book_code,chapter,verse" });
+  if (!error) return "table";
+
+  const merged: Record<string, { t: string; model?: string }> = {};
+  for (const [v, entry] of existing) merged[String(v)] = { t: entry.translation, model: entry.model };
+  for (const f of fresh) merged[String(f.v)] = { t: f.translation, model };
+  const { error: settingsError } = await supabase
+    .from("admin_settings")
+    .upsert(
+      {
+        key: cacheKey(code, chapter),
+        value: { verses: merged, provider, updated_at: new Date().toISOString() },
+      },
+      { onConflict: "key" },
+    );
+  if (settingsError) {
+    console.error("[targum-chapter] falha ao gravar cache:", settingsError.message);
+  }
+  return "settings";
+}
+
+function versePromptLine(verse: VerseData): string {
+  const words = verse.w
+    .map((w) => {
+      const [original, translit, lemma, strong, morph, lang] = w;
+      const extra = lang === "arc" ? "; aramaico" : "";
+      return `${original} [${translit}; lema ${lemma}; ${strong}; ${morph}${extra}]`;
+    })
+    .join(" | ");
+  return `v=${verse.v}${verse.title ? " (título do salmo)" : ""}: ${words}`;
+}
+
+function parseTranslations(content: string): Map<number, string> {
+  const out = new Map<number, string>();
+  const cleaned = content.replace(/```(?:json)?/gi, "").trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start < 0 || end <= start) return out;
+    try {
+      parsed = JSON.parse(cleaned.slice(start, end + 1));
+    } catch {
+      return out;
+    }
+  }
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : (parsed as { verses?: unknown[] })?.verses;
+  if (!Array.isArray(rows)) return out;
+  for (const row of rows as { v?: unknown; t?: unknown; translation?: unknown }[]) {
+    const v = Number(row?.v);
+    const t = typeof row?.t === "string" ? row.t : row?.translation;
+    if (Number.isInteger(v) && typeof t === "string" && t.trim()) {
+      out.set(v, t.trim());
+    }
+  }
+  return out;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ error: "Método não permitido" }, 405);
+
+  try {
+    const body = await req.json().catch(() => null) as
+      | { book?: unknown; chapter?: unknown; verses?: unknown }
+      | null;
+    const bookAbbrev = typeof body?.book === "string" ? body.book.trim() : "";
+    const chapter = Number(body?.chapter);
+    const meta = BOOKS[bookAbbrev];
+    if (!meta || !Number.isInteger(chapter) || chapter < 1 || chapter > 150) {
+      return jsonResponse({ error: "Livro ou capítulo inválido" }, 400);
+    }
+    let requested: number[] | null = null;
+    if (Array.isArray(body?.verses)) {
+      requested = [...new Set(body.verses.map(Number))]
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 200)
+        .sort((a, b) => a - b);
+      if (requested.length === 0 || requested.length > 20) {
+        return jsonResponse({ error: "Lote deve ter de 1 a 20 versículos" }, 400);
+      }
+    }
+
+    // Rate limit generoso: capítulo longo são ~12 lotes seguidos.
+    const userId = await getRequestUserId(req);
+    const identifier = getClientIdentifier(req, userId);
+    const admin = createAdminClient();
+    const rl = await checkRateLimit(admin, identifier, "targum-chapter", 60, 60);
+    if (!rl.allowed) return rateLimitResponse(rl, corsHeaders);
+
+    const supabase = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+
+    const { cache, source } = await readCache(supabase, meta.code, chapter);
+
+    // Sem lista de versículos: devolve o capítulo inteiro do cache, se
+    // houver; senão o app pede em lotes (ele conhece os versículos do
+    // JSON estático).
+    if (!requested) {
+      const verses = [...cache.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([v, entry]) => ({ v, translation: entry.translation }));
+      return jsonResponse({
+        book: bookAbbrev,
+        code: meta.code,
+        chapter,
+        verses,
+        cached: verses.length > 0,
+        cache_source: source,
+      });
+    }
+
+    const missing = requested.filter((n) => !cache.has(n));
+    if (missing.length === 0) {
+      return jsonResponse({
+        book: bookAbbrev,
+        code: meta.code,
+        chapter,
+        verses: requested.map((v) => ({
+          v,
+          translation: cache.get(v)!.translation,
+        })),
+        cached: true,
+        cache_source: source,
+        model: cache.get(requested[0])?.model ?? null,
+      });
+    }
+
+    // Palavras do dado conferido, servidas no deploy do app.
+    const dataRes = await fetch(
+      `${APP_ORIGIN}/targum/${meta.code.toLowerCase()}/${chapter}.json`,
+    );
+    if (dataRes.status === 404) {
+      return jsonResponse({ error: "Capítulo não encontrado no texto original" }, 404);
+    }
+    if (!dataRes.ok) {
+      return jsonResponse(
+        { error: "Texto original indisponível no momento", kind: "data_unavailable" },
+        502,
+      );
+    }
+    const bookData = await dataRes.json() as {
+      name: string;
+      lang: string;
+      c: number;
+      verses: VerseData[];
+    };
+    const chapterData = bookData;
+    const byNumber = new Map(chapterData.verses.map((v) => [v.v, v]));
+    const toTranslate = missing
+      .map((n) => byNumber.get(n))
+      .filter((v): v is VerseData => !!v);
+    const notInOriginal = missing.filter((n) => !byNumber.has(n));
+    if (toTranslate.length === 0) {
+      return jsonResponse({
+        book: bookAbbrev,
+        code: meta.code,
+        chapter,
+        verses: requested
+          .filter((v) => cache.has(v))
+          .map((v) => ({ v, translation: cache.get(v)!.translation })),
+        missing_in_original: notInOriginal,
+        cached: true,
+        cache_source: source,
+      });
+    }
+
+    const langLabel = meta.testament === "NT"
+      ? "grego koiné"
+      : "hebraico (com trechos em aramaico marcados)";
+    const userContent =
+      `Livro: ${bookData.name} (${meta.code}), capítulo ${chapter}. Idioma original: ${langLabel}.\n` +
+      `Traduza os versículos abaixo, palavra a palavra:\n\n` +
+      toTranslate.map(versePromptLine).join("\n");
+
+    let fresh = new Map<number, string>();
+    let provider = "";
+    let model = "";
+    let usage: unknown = null;
+    let lastStatus = 0;
+    let diagnostic: string | null = null;
+
+    for (let attempt = 0; attempt < 2 && fresh.size < toTranslate.length; attempt++) {
+      const response = await aiChatFetch({
+        model: "google/gemini-3-flash-preview",
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        max_tokens: 6000,
+      });
+      lastStatus = response.status;
+      diagnostic = response.headers.get("x-atis-ai-diagnostic");
+      if (!response.ok) {
+        await response.text().catch(() => "");
+        break;
+      }
+      provider = response.headers.get("x-atis-ai-provider") ?? "";
+      model = response.headers.get("x-atis-ai-model") ?? "";
+      const data = await response.json().catch(() => null) as {
+        choices?: { message?: { content?: string } }[];
+        usage?: unknown;
+      } | null;
+      usage = data?.usage ?? usage;
+      const content = data?.choices?.[0]?.message?.content ?? "";
+      const parsed = parseTranslations(content);
+      for (const verse of toTranslate) {
+        const t = parsed.get(verse.v);
+        if (t) fresh.set(verse.v, t);
+      }
+    }
+
+    if (fresh.size === 0) {
+      console.error("[targum-chapter] IA sem tradução válida", lastStatus, diagnostic);
+      return jsonResponse(
+        {
+          error: "A IA está indisponível no momento. Tente de novo daqui a pouco.",
+          kind: lastStatus === 429 ? "rate_limited" : "provider_unavailable",
+          diagnostic,
+          provider_status: lastStatus || null,
+        },
+        lastStatus === 429 ? 429 : 502,
+      );
+    }
+
+    const freshRows = [...fresh.entries()].map(([v, translation]) => ({
+      v,
+      translation,
+    }));
+    const cacheSource = await writeCache(
+      supabase,
+      meta.code,
+      chapter,
+      freshRows,
+      model,
+      provider,
+      cache,
+    );
+    for (const row of freshRows) {
+      cache.set(row.v, { translation: row.translation, model });
+    }
+
+    return jsonResponse({
+      book: bookAbbrev,
+      code: meta.code,
+      chapter,
+      verses: requested
+        .filter((v) => cache.has(v))
+        .map((v) => ({ v, translation: cache.get(v)!.translation })),
+      missing_in_original: notInOriginal,
+      cached: false,
+      cache_source: cacheSource,
+      provider,
+      model,
+      usage,
+    });
+  } catch (e) {
+    console.error("[targum-chapter] erro:", e);
+    return jsonResponse(
+      { error: e instanceof Error ? e.message : "Erro inesperado" },
+      500,
+    );
+  }
+});

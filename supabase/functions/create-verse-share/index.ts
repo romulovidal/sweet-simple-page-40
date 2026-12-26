@@ -18,7 +18,7 @@ const BodySchema = z.object({
   book_abbrev: z.string().trim().min(1).max(10),
   chapter: z.number().int().min(1).max(200),
   verses: z.array(z.number().int().min(1).max(200)).min(1).max(50),
-  text_snippet: z.string().trim().max(600).optional(),
+  text_snippet: z.string().trim().max(1200).optional(), // Targum: original+transliteração+tradução
   book_name: z.string().trim().max(60).optional(),
   version: z.string().trim().max(10).optional(),
 });

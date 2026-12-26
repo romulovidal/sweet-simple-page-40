@@ -188,6 +188,14 @@ html.sepia {
   font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
+/* Modo Targum: original hebraico/grego grande e legível nos três temas
+   (claro, sépia e escuro usam as variáveis --dark-*; aqui só a fonte). */
+.targum-original {
+  font-family: 'Lora', 'Times New Roman', Georgia, serif;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 /* Custom scrollbar for desktop */
 @media (min-width: 768px) {
   ::-webkit-scrollbar {

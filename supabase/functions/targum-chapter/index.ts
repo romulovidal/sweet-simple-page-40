@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => null) as
-      | { book?: unknown; chapter?: unknown; verses?: unknown; mode?: unknown; verse?: unknown; translation?: unknown }
+      | { book?: unknown; chapter?: unknown; verses?: unknown; mode?: unknown; verse?: unknown; translation?: unknown; lemmas?: unknown }
       | null;
     const bookAbbrev = typeof body?.book === "string" ? body.book.trim() : "";
     const chapter = Number(body?.chapter);
@@ -281,6 +281,105 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
+
+    // Significados curtos em português dos lemas da família/raiz
+    // (pedido do Rômulo, 26/12): gerados por IA ancorados no lema +
+    // transliteração + Strong, cache permanente por lema em
+    // admin_settings (targum_meaning:<Strong>). Nenhuma glosa de
+    // dicionário de terceiros é usada.
+    if (body?.mode === "meanings") {
+      const raw = Array.isArray(body?.lemmas) ? body.lemmas : [];
+      const lemmas = raw
+        .map((l) => {
+          const o = l as { strong?: unknown; lemma?: unknown; translit?: unknown };
+          return {
+            strong: typeof o?.strong === "string" ? o.strong.slice(0, 12) : "",
+            lemma: typeof o?.lemma === "string" ? o.lemma.slice(0, 60) : "",
+            translit: typeof o?.translit === "string" ? o.translit.slice(0, 60) : "",
+          };
+        })
+        .filter((l) => /^[HG]\d+$/.test(l.strong) && l.lemma)
+        .slice(0, 16);
+      if (lemmas.length === 0) {
+        return jsonResponse({ error: "Lemas inválidos" }, 400);
+      }
+      const meanings: Record<string, string> = {};
+      const { data: savedRows } = await supabase
+        .from("admin_settings")
+        .select("key, value")
+        .in("key", lemmas.map((l) => `targum_meaning:${l.strong}`));
+      for (const row of savedRows ?? []) {
+        const m = (row.value as { meaning?: unknown })?.meaning;
+        if (typeof m === "string" && m.trim()) {
+          meanings[row.key.replace("targum_meaning:", "")] = m.trim();
+        }
+      }
+      const missing = lemmas.filter((l) => !meanings[l.strong]);
+      if (missing.length > 0) {
+        const response = await aiChatFetch({
+          model: "google/gemini-3-flash-preview",
+          messages: [
+            {
+              role: "system",
+              content:
+                "Você é um lexicógrafo bíblico (hebraico, aramaico e grego koiné). " +
+                "Para cada lema recebido (forma de dicionário no original, transliteração e número de Strong), " +
+                "dê o SIGNIFICADO CURTO em português brasileiro: 2 a 6 palavras, os sentidos principais separados por vírgula " +
+                "(ex.: 'guardar, vigiar, preservar'). Se for nome próprio, responda 'nome próprio' seguido de quem/o quê é, curto. " +
+                "Sem explicação longa, sem inglês, sem transliteração repetida. " +
+                'Retorne APENAS JSON válido: {"meanings":{"H1234":"...","G5678":"..."}} com TODOS os Strong pedidos.',
+            },
+            {
+              role: "user",
+              content: missing
+                .map((l) => `${l.strong}: ${l.lemma} (${l.translit})`)
+                .join("\n"),
+            },
+          ],
+          temperature: 0.1,
+          reasoning_effort: "low",
+          response_format: { type: "json_object" },
+          max_tokens: 900,
+        });
+        if (response.ok) {
+          const data = await response.json().catch(() => null) as {
+            choices?: { message?: { content?: string } }[];
+          } | null;
+          const content = data?.choices?.[0]?.message?.content ?? "";
+          let parsed: { meanings?: Record<string, unknown> } = {};
+          try {
+            parsed = JSON.parse(content.replace(/```(?:json)?/gi, "").trim());
+          } catch {
+            const start = content.indexOf("{");
+            const end = content.lastIndexOf("}");
+            if (start >= 0 && end > start) {
+              try { parsed = JSON.parse(content.slice(start, end + 1)); } catch { /* segue */ }
+            }
+          }
+          const fresh = missing
+            .map((l) => ({
+              strong: l.strong,
+              meaning: typeof parsed.meanings?.[l.strong] === "string"
+                ? (parsed.meanings[l.strong] as string).trim().slice(0, 120)
+                : "",
+            }))
+            .filter((f) => f.meaning);
+          for (const f of fresh) meanings[f.strong] = f.meaning;
+          if (fresh.length > 0) {
+            await supabase.from("admin_settings").upsert(
+              fresh.map((f) => ({
+                key: `targum_meaning:${f.strong}`,
+                value: { meaning: f.meaning, updated_at: new Date().toISOString() },
+              })),
+              { onConflict: "key" },
+            );
+          }
+        } else {
+          await response.text().catch(() => "");
+        }
+      }
+      return jsonResponse({ meanings, cached: missing.length === 0 });
+    }
 
     // Nuance da tradução (camada 5): IA só quando a pessoa toca no
     // selo, resultado em cache permanente por versículo. Só afirma

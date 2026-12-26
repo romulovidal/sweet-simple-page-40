@@ -195,14 +195,15 @@ const VersePreviewModal = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[2rem] sm:rounded-[2rem] border border-amber-600/40 px-5 py-5 shadow-2xl animate-fade-up"
+        className="flex w-full max-w-lg max-h-[88dvh] flex-col overflow-hidden rounded-t-[2rem] sm:rounded-[2rem] border border-amber-600/40 shadow-2xl animate-fade-up"
         style={{
           background:
             "linear-gradient(180deg, hsl(var(--dark-bg)) 0%, hsl(var(--dark-card)) 100%)",
         }}
         onClick={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
           <div className="flex items-center gap-2 min-w-0">
             {target.kind === "list" && current && (
               <button
@@ -235,6 +236,13 @@ const VersePreviewModal = ({
           </button>
         </div>
 
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 pb-5"
+          style={{
+            touchAction: "pan-y",
+            WebkitOverflowScrolling: "touch",
+          }}
+        >
         {isList && target.kind === "list" && (
           <div className="mt-4">
             <p className="flex flex-wrap gap-1.5">
@@ -356,6 +364,7 @@ const VersePreviewModal = ({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

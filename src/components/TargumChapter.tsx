@@ -85,6 +85,10 @@ const TargumChapter = ({
   // Camadas de entendimento: léxico da palavra tocada, gramática do
   // versículo, nuance (IA só ao tocar, com cache) e tempos do capítulo.
   const [lex, setLex] = useState<{ strong: string; entry: LexEntry | null } | null>(null);
+  // Significado curto em português de cada lema da família/raiz
+  // (edge com cache permanente por lema).
+  const [meanings, setMeanings] = useState<Record<string, string>>({});
+  const [meaningsLoading, setMeaningsLoading] = useState(false);
   const [grammarVerse, setGrammarVerse] = useState<number | null>(null);
   const [showTenses, setShowTenses] = useState(false);
   // Modal da concordância: referência abre o versículo conectado aqui.
@@ -133,6 +137,33 @@ const TargumChapter = ({
     });
     return () => { cancelled = true; };
   }, [wordInfo, verses]);
+
+  // Significados da palavra tocada + família (cache permanente na edge).
+  useEffect(() => {
+    const entry = lex?.entry;
+    if (!entry || !lex) return;
+    const wanted = [
+      { strong: lex.strong, lemma: entry[0], translit: entry[1] },
+      ...entry[5].map((f) => ({ strong: f[0], lemma: f[1], translit: f[2] })),
+    ].filter((l) => /^[HG]\d+$/.test(l.strong));
+    if (wanted.every((l) => meanings[l.strong])) return;
+    let cancelled = false;
+    setMeaningsLoading(true);
+    supabase.functions
+      .invoke("targum-chapter", {
+        body: { mode: "meanings", book: bookAbbrev, chapter, lemmas: wanted },
+      })
+      .then(({ data, error }) => {
+        if (cancelled || error) return;
+        const got = (data as { meanings?: Record<string, string> })?.meanings;
+        if (got) setMeanings((cur) => ({ ...cur, ...got }));
+      })
+      .catch((err) => console.error("[targum] significados:", err))
+      .finally(() => { if (!cancelled) setMeaningsLoading(false); });
+    return () => { cancelled = true; };
+    // meanings fora das dependências: só busca quando muda a palavra.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lex, bookAbbrev, chapter]);
 
   // Nuance da tradução: IA só ao tocar, resultado em cache no servidor.
   const loadNuance = useCallback(async (verseNumber: number, translation: string) => {
@@ -469,12 +500,27 @@ const TargumChapter = ({
                       <p className="mt-2">
                         <span className="font-bold">Raiz {entry[4]}</span>
                         {" "}· aparece {entry[2]}× na Bíblia
+                        {meanings[w[3]] && (
+                          <> · <span className="font-semibold">{entry[0]} ({entry[1]})</span> = {meanings[w[3]]}</>
+                        )}
                       </p>
                       {entry[5].length > 0 && (
-                        <p className="mt-0.5 text-dark-muted">
-                          Mesma família:{" "}
-                          {entry[5].map((f) => `${f[1]} (${f[2]}, ${f[3]}×)`).join(" · ")}
-                        </p>
+                        <div className="mt-1">
+                          <p className="font-bold">Mesma família</p>
+                          <ul className="mt-0.5 space-y-0.5 text-dark-muted">
+                            {entry[5].map((f) => (
+                              <li key={f[0]}>
+                                <span className="font-semibold text-dark-text">{f[1]}</span>{" "}
+                                ({f[2]}, {f[3]}×)
+                                {meanings[f[0]]
+                                  ? <> — {meanings[f[0]]}</>
+                                  : meaningsLoading
+                                    ? <> — …</>
+                                    : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
                       <p className="mt-1 font-bold">Onde mais aparece</p>
                       <p className="mt-0.5 flex flex-wrap gap-1.5">

@@ -3,7 +3,6 @@ import { Check, Loader2, Share2 } from "lucide-react";
 import { getChapter } from "@/services/bibleApi";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  TARGUM_ATTRIBUTION,
   TARGUM_NOTICE,
   loadTargumChapter,
   targumOriginal,
@@ -67,7 +66,6 @@ const TargumChapter = ({
   // KJA de apoio: só exibição quando a fiel falha em todas as
   // alternativas — nunca gravada no cache como tradução nossa.
   const [fallback, setFallback] = useState<Map<number, string>>(new Map());
-  const [showSources, setShowSources] = useState(false);
   // Toque na palavra: lema/transliteração/Strong/morfologia do dado.
   const [wordInfo, setWordInfo] = useState<{ verse: number; index: number } | null>(null);
   const runRef = useRef(0);
@@ -231,16 +229,7 @@ const TargumChapter = ({
         <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
           <span className="font-bold">א Modo Targum — {bookName} {chapter}</span>
           <br />
-          {TARGUM_NOTICE}{" "}
-          <button
-            onClick={() => setShowSources((v) => !v)}
-            className="font-semibold underline underline-offset-2"
-          >
-            fontes
-          </button>
-          {showSources && (
-            <span className="mt-1 block text-[11px] opacity-80">{TARGUM_ATTRIBUTION}</span>
-          )}
+          {TARGUM_NOTICE}
         </p>
         {translating && (
           <p className="mt-2 flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-200">

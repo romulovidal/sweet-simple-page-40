@@ -152,6 +152,10 @@ const BiblePage = () => {
 
   // Multi-select state
   const [selectedVerses, setSelectedVerses] = useState<Set<number>>(new Set());
+  // Camadas do Modo Targum por versículo (original/transliteração/fiel
+  // ou KJA de apoio): compartilhar marcados e ferramentas analisam o
+  // Targum completo, não só o texto da versão normal.
+  const [targumLayers, setTargumLayers] = useState<Map<number, TargumShareVerse>>(new Map());
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
@@ -535,6 +539,16 @@ const BiblePage = () => {
     });
   }, []);
 
+  const targumToolText = useCallback((nums: number[]) =>
+    nums
+      .map((n) => {
+        const layer = targumLayers.get(n);
+        if (!layer) return null;
+        return `${n} [original] ${layer.original}\n[transliteração] ${layer.transliteration}\n[${layer.fallback ? "KJA de apoio" : "tradução fiel do original"}] ${layer.translation}`;
+      })
+      .filter(Boolean)
+      .join("\n\n"), [targumLayers]);
+
   const getVerseHighlight = useCallback((verseNumber: number) => {
     if (!selectedBook || !selectedChapter) return undefined;
     const ref = `${selectedBook.name} ${selectedChapter}:${verseNumber}`;
@@ -594,6 +608,38 @@ const BiblePage = () => {
   };
 
   const handleShareSelected = async () => {
+    if (targumMode && selectedBook && selectedChapter) {
+      const sorted = Array.from(selectedVerses).sort((a, b) => a - b);
+      const layers = sorted.map((n) => targumLayers.get(n)).filter(Boolean) as TargumShareVerse[];
+      if (layers.length > 0) {
+        const reference = `${selectedBook.name} ${selectedChapter}:${sorted.join(",")}`;
+        const body = layers
+          .map((l) => `${l.verse} ${l.original}\n${l.transliteration}\n"${l.translation}"${l.fallback ? " (KJA — tradução de apoio)" : ""}`)
+          .join("\n\n");
+        const longLink = `${APP_URL}/biblia?book=${selectedBook.apiAbbrev}&chapter=${selectedChapter}&verse=${sorted[0]}&verses=${sorted.join(",")}&targum=1`;
+        const shortLink = await createShortVerseLink({
+          bookAbbrev: selectedBook.apiAbbrev,
+          chapter: selectedChapter,
+          verses: sorted,
+          fallbackLong: longLink,
+          textSnippet: body.slice(0, 1100),
+          bookName: selectedBook.name,
+          version: "Targum",
+        });
+        const shareText = `${reference} — Modo Targum\n\n${body}\n\n📖 Leia no original: ${shortLink}`;
+        try {
+          if (navigator.share) {
+            await navigator.share({ title: `${reference} — Modo Targum`, text: shareText, url: shortLink });
+            return;
+          }
+        } catch (err: any) {
+          if (err?.name === "AbortError") return;
+        }
+        setShareMenuText(shareText);
+        setShowShareMenu(true);
+        return;
+      }
+    }
     const { text, reference, link } = buildShareContent();
     if (!reference) return;
     const versionShort = getVersionById(bibleVersion).shortName;
@@ -821,7 +867,7 @@ const BiblePage = () => {
     });
     const shareText =
       `${reference} — Modo Targum\n\n${share.original}\n${share.transliteration}\n\n` +
-      `"${share.translation}"\n\n📖 Leia no original: ${shortLink}`;
+      `"${share.translation}"${share.fallback ? " (KJA — tradução de apoio)" : ""}\n\n📖 Leia no original: ${shortLink}`;
     try {
       if (navigator.share) {
         await navigator.share({
@@ -1102,7 +1148,9 @@ const BiblePage = () => {
                     }
                     selRanges.push(s === e ? `${s}` : `${s}-${e}`);
                     const selRef = `${selectedBook.name} ${selectedChapter}:${selRanges.join(",")}`;
-                    const selText = selTexts.map((v) => `${v.number} ${v.text}`).join("\n");
+                    const selText = targumMode && targumLayers.size > 0
+                      ? targumToolText(sortedSel)
+                      : selTexts.map((v) => `${v.number} ${v.text}`).join("\n");
                     return (
                       <>
                         <AIConnections reference={selRef} text={selText} enabled={aiFeatures.connections} label="Conexões" />
@@ -1248,6 +1296,9 @@ const BiblePage = () => {
                 chapter={selectedChapter}
                 appVerseNumbers={verses.map((v) => v.number)}
                 onShareVerse={handleShareTargumVerse}
+                selectedVerses={selectedVerses}
+                onToggleVerse={toggleVerseSelection}
+                onShareDataChange={setTargumLayers}
               />
             ) : (
             <div className="space-y-1 animate-fade-in">
@@ -1411,8 +1462,10 @@ const BiblePage = () => {
           return aiFeatures.exegetai ? (
               <ExegetAI
                 reference={ref}
-                text={targetVerses.map((v) => `${v.number} ${v.text}`).join("\n")}
-                version={getVersionById(bibleVersion).shortName}
+                text={targumMode && hasSelection && targumLayers.size > 0
+                  ? targumToolText(sortedSel)
+                  : targetVerses.map((v) => `${v.number} ${v.text}`).join("\n")}
+                version={targumMode && hasSelection ? "Targum (original + transliteração + tradução fiel)" : getVersionById(bibleVersion).shortName}
               />
             ) : null;
         })()}

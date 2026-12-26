@@ -359,10 +359,28 @@ Deno.serve(async (req) => {
     const langLabel = meta.testament === "NT"
       ? "grego koiné"
       : "hebraico (com trechos em aramaico marcados)";
-    const userContent =
-      `Livro: ${bookData.name} (${meta.code}), capítulo ${chapter}. Idioma original: ${langLabel}.\n` +
-      `Traduza os versículos abaixo, palavra a palavra:\n\n` +
-      toTranslate.map(versePromptLine).join("\n");
+
+    // Lotes adaptativos: versículo longo de narrativa (ex.: Gênesis 3)
+    // num lote de 15 estourava o teto de tokens com o raciocínio do
+    // modelo (finish_reason=length em toda a cadeia Groq→xAI→Gemini) e
+    // a tradução falhava inteira. Agora cada chamada à IA leva no
+    // máximo ~70 palavras do original / 6 versículos, raciocínio baixo
+    // (tradução ancorada não precisa pensar muito) e, se um lote
+    // falhar, ele é partido ao meio e tentado de novo.
+    const chunks: VerseData[][] = [];
+    let current: VerseData[] = [];
+    let currentWords = 0;
+    for (const verse of toTranslate) {
+      const words = verse.w.length;
+      if (current.length > 0 && (current.length >= 6 || currentWords + words > 70)) {
+        chunks.push(current);
+        current = [];
+        currentWords = 0;
+      }
+      current.push(verse);
+      currentWords += words;
+    }
+    if (current.length > 0) chunks.push(current);
 
     let fresh = new Map<number, string>();
     let provider = "";
@@ -371,39 +389,59 @@ Deno.serve(async (req) => {
     let lastStatus = 0;
     let diagnostic: string | null = null;
 
-    for (let attempt = 0; attempt < 2 && fresh.size < toTranslate.length; attempt++) {
-      const response = await aiChatFetch({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        max_tokens: 6000,
-      });
-      lastStatus = response.status;
-      diagnostic = response.headers.get("x-atis-ai-diagnostic");
-      if (!response.ok) {
-        await response.text().catch(() => "");
-        break;
+    const translateChunk = async (chunk: VerseData[], depth: number): Promise<void> => {
+      const pending = chunk.filter((v) => !fresh.has(v.v));
+      if (pending.length === 0) return;
+      const userContent =
+        `Livro: ${bookData.name} (${meta.code}), capítulo ${chapter}. Idioma original: ${langLabel}.\n` +
+        `Traduza os versículos abaixo, palavra a palavra:\n\n` +
+        pending.map(versePromptLine).join("\n");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await aiChatFetch({
+          model: "google/gemini-3-flash-preview",
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: userContent },
+          ],
+          temperature: 0.2,
+          reasoning_effort: "low",
+          response_format: { type: "json_object" },
+          max_tokens: 4000,
+        });
+        lastStatus = response.status;
+        diagnostic = response.headers.get("x-atis-ai-diagnostic");
+        if (!response.ok) {
+          await response.text().catch(() => "");
+          break;
+        }
+        provider = response.headers.get("x-atis-ai-provider") ?? provider;
+        model = response.headers.get("x-atis-ai-model") ?? model;
+        const data = await response.json().catch(() => null) as {
+          choices?: { message?: { content?: string } }[];
+          usage?: unknown;
+        } | null;
+        usage = data?.usage ?? usage;
+        const parsed = parseTranslations(data?.choices?.[0]?.message?.content ?? "");
+        for (const verse of pending) {
+          const t = parsed.get(verse.v);
+          if (t) fresh.set(verse.v, t);
+        }
+        if (pending.every((v) => fresh.has(v.v))) return;
       }
-      provider = response.headers.get("x-atis-ai-provider") ?? "";
-      model = response.headers.get("x-atis-ai-model") ?? "";
-      const data = await response.json().catch(() => null) as {
-        choices?: { message?: { content?: string } }[];
-        usage?: unknown;
-      } | null;
-      usage = data?.usage ?? usage;
-      const content = data?.choices?.[0]?.message?.content ?? "";
-      const parsed = parseTranslations(content);
-      for (const verse of toTranslate) {
-        const t = parsed.get(verse.v);
-        if (t) fresh.set(verse.v, t);
+      // Lote falhou ou veio incompleto: parte ao meio e tenta de novo.
+      if (depth < 2 && pending.length > 1) {
+        const mid = Math.ceil(pending.length / 2);
+        await translateChunk(pending.slice(0, mid), depth + 1);
+        await translateChunk(pending.slice(mid), depth + 1);
       }
+    };
+
+    for (const chunk of chunks) {
+      await translateChunk(chunk, 0);
     }
 
-    if (fresh.size === 0) {
+    const stillMissing = toTranslate.filter((v) => !fresh.has(v.v)).map((v) => v.v);
+    if (fresh.size === 0 && cache.size === 0) {
       console.error("[targum-chapter] IA sem tradução válida", lastStatus, diagnostic);
       return jsonResponse(
         {
@@ -411,6 +449,7 @@ Deno.serve(async (req) => {
           kind: lastStatus === 429 ? "rate_limited" : "provider_unavailable",
           diagnostic,
           provider_status: lastStatus || null,
+          missing: stillMissing,
         },
         lastStatus === 429 ? 429 : 502,
       );
@@ -441,6 +480,7 @@ Deno.serve(async (req) => {
         .filter((v) => cache.has(v))
         .map((v) => ({ v, translation: cache.get(v)!.translation })),
       missing_in_original: notInOriginal,
+      missing: stillMissing,
       cached: false,
       cache_source: cacheSource,
       provider,

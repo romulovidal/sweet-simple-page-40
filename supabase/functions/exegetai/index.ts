@@ -10,9 +10,10 @@ import {
 import { aiChatFetchWithProviders } from "../_shared/ai-fetch.ts";
 import { loadEffectivePrompts } from "../_shared/ai-prompts.ts";
 
-// Gemini é a IA principal (modelo mais novo, com fallback para Groq/xAI quando
-// o limite diário do Gemini acabar, para nunca ficar sem resposta).
-const GEMINI_FIRST: ("groq" | "xai" | "gemini")[] = ["gemini", "groq", "xai"];
+// Groq primeiro (rápido, raciocínio baixo), xAI e Gemini de fallback.
+// Gemini primeiro travava: >120s sem headers e stream quebrando no meio
+// (reproduzido em 25/12/2026) — e provedor pendurado nunca caía no fallback.
+const PROVIDER_ORDER: ("groq" | "xai" | "gemini")[] = ["groq", "xai", "gemini"];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -62,7 +63,7 @@ serve(async (req) => {
             { role: "user", content: `Verse: ${reference} - "${text}"` },
           ],
         },
-        GEMINI_FIRST
+        PROVIDER_ORDER
       );
 
       if (!response.ok) {
@@ -108,6 +109,9 @@ serve(async (req) => {
     const prompts = await loadEffectivePrompts(supabase);
     const systemPrompt = prompts.exegetai;
 
+    // Sem stream do provedor: a resposta é conferida inteira aqui dentro
+    // (completude + seções) e só então entregue ao app em SSE. Stream
+    // direto quebrava no meio e o app mostrava exegese cortada/erro.
     const response = await aiChatFetchWithProviders(
       {
         model: MODEL,
@@ -118,9 +122,10 @@ serve(async (req) => {
             content: `Faça a exegese do seguinte texto bíblico:\n\n**${reference}**\n\n"${text}"`,
           },
         ],
-        stream: true,
+        reasoning_effort: "low",
+        max_tokens: 2600,
       },
-      GEMINI_FIRST
+      PROVIDER_ORDER
     );
 
     if (!response.ok) {
@@ -141,7 +146,36 @@ serve(async (req) => {
       );
     }
 
-    return new Response(response.body, {
+    const data = await response.json().catch(() => null);
+    const content: string = data?.choices?.[0]?.message?.content ?? "";
+    const sections = (content.match(/^## /gm) ?? []).length;
+    if (content.trim().length < 800 || sections < 4) {
+      console.error("exegetai incomplete content:", content.length, "chars,", sections, "sections");
+      return new Response(
+        JSON.stringify({
+          error: "A IA respondeu incompleto agora. Tente de novo daqui a pouco.",
+          kind: "provider_unavailable",
+          diagnostic: `incomplete:${content.length}chars:${sections}sections`,
+        }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    // Entrega em SSE no formato que o app já lê, em pedaços.
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < content.length; i += 400) {
+          const chunk = content.slice(i, i + 400);
+          controller.enqueue(encoder.encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: chunk } }] })}\n\n`,
+          ));
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
     });
   } catch (e) {

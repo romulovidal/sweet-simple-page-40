@@ -60,6 +60,24 @@ function toGeminiModel(model: string): string {
   return "gemini-3.6-flash";
 }
 
+// Timeout por tentativa: provedor que trava sem responder (nem headers)
+// aborta e o fallback entra. Sem isso, um provedor pendurado segura a
+// requisição inteira (ExegettAI travado >120s em 25/12/2026).
+// Em stream, o relógio para quando os headers chegam; sem stream, vale
+// até o corpo inteiro chegar.
+async function fetchWithTimeout(url: string, init: RequestInit, stream: boolean): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), stream ? 45_000 : 90_000);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    if (stream) clearTimeout(timer);
+    return res;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
+}
+
 async function tryGemini(body: Record<string, unknown>, key: string): Promise<Response> {
   // Gemini 3.x deprecates sampling parameters used by older chat callers and
   // does not use Groq GPT-OSS reasoning controls. Strip provider-specific
@@ -73,11 +91,11 @@ async function tryGemini(body: Record<string, unknown>, key: string): Promise<Re
     ...rest
   } = body as Record<string, unknown>;
   const geminiBody = { ...rest, model: toGeminiModel(String(body.model ?? "gemini-3.6-flash")) };
-  return await fetch(GEMINI_URL, {
+  return await fetchWithTimeout(GEMINI_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(geminiBody),
-  });
+  }, body.stream === true);
 }
 
 async function tryGroq(body: Record<string, unknown>, key: string): Promise<Response> {
@@ -90,20 +108,21 @@ async function tryGroq(body: Record<string, unknown>, key: string): Promise<Resp
       ? { max_completion_tokens: legacyMaxTokens }
       : {}),
   };
-  return await fetch(GROQ_URL, {
+  return await fetchWithTimeout(GROQ_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(groqBody),
-  });
+  }, body.stream === true);
 }
 
 async function tryXai(body: Record<string, unknown>, key: string): Promise<Response> {
-  const grokBody = { ...body, model: toGrokModel(String(body.model ?? "grok-4-fast-non-reasoning")) };
-  return await fetch(XAI_URL, {
+  const { reasoning_effort: _re, reasoning_format: _rf, ...rest } = body as Record<string, unknown>;
+  const grokBody = { ...rest, model: toGrokModel(String(body.model ?? "grok-4-fast-non-reasoning")) };
+  return await fetchWithTimeout(XAI_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(grokBody),
-  });
+  }, body.stream === true);
 }
 
 export async function aiChatFetchWithProviders(

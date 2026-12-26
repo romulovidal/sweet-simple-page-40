@@ -54,6 +54,7 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
           Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
         body: JSON.stringify({ reference, text }),
@@ -80,6 +81,7 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
       const decoder = new TextDecoder();
       let buffer = "";
       let accumulated = "";
+      let sawDone = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -96,7 +98,7 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
           if (!line.startsWith("data: ")) continue;
 
           const jsonStr = line.slice(6).trim();
-          if (jsonStr === "[DONE]") break;
+          if (jsonStr === "[DONE]") { sawDone = true; break; }
 
           try {
             const parsed = JSON.parse(jsonStr);
@@ -110,6 +112,14 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
             break;
           }
         }
+      }
+      // Stream que termina sem [DONE] ou sem conteúdo = resposta cortada:
+      // mostra erro com "Tentar de novo" em vez de exegese pela metade.
+      if (!sawDone && accumulated.trim().length < 800) {
+        const msg = "A resposta veio incompleta agora. Tente de novo daqui a pouco.";
+        setContent("");
+        setErrorMsg(msg);
+        toast.error(msg);
       }
     } catch (e) {
       console.error("ExegetAI error:", e);

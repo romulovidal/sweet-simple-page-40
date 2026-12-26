@@ -294,10 +294,10 @@ const TargumChapter = ({
             key={n}
             id={n > 0 ? `verse-${n}` : undefined}
             onClick={() => { if (!isTitle) onToggleVerse(n); }}
-            className={`rounded-2xl border bg-dark-card px-4 py-4 shadow-sm cursor-pointer transition-all ${
+            className={`rounded-2xl border-2 px-4 py-4 shadow-sm cursor-pointer transition-all ${
               isSelected
-                ? "border-amber-500 ring-2 ring-amber-500/40"
-                : "border-[hsl(var(--dark-card-hover))]"
+                ? "border-amber-400 bg-amber-500/20 ring-4 ring-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.35)]"
+                : "border-[hsl(var(--dark-card-hover))] bg-dark-card"
             }`}
           >
             <div className="flex items-start justify-between gap-3">
@@ -343,6 +343,9 @@ const TargumChapter = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      // Tocar na palavra também marca o versículo: é a maior
+                      // área do cartão e antes o toque não destacava nada.
+                      if (!isSelected) onToggleVerse(n);
                       setWordInfo((cur) =>
                         cur?.verse === n && cur?.index === wi ? null : { verse: n, index: wi },
                       );

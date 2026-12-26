@@ -1000,14 +1000,18 @@ const BiblePage = () => {
               <div data-tour="bible-fontsize">
                 <FontSizeControls fontSize={fontSize} canIncrease={canIncFont} canDecrease={canDecFont} onIncrease={incFont} onDecrease={decFont} />
               </div>
-              <button
-                onClick={() => setShowVersionPicker(true)}
-                data-tour="bible-version"
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-card border border-white/10 text-xs font-semibold"
-              >
-                {currentVersion.shortName}
-                <ChevronDown className="w-3 h-3 text-dark-muted" />
-              </button>
+              {/* No Modo Targum não há seletor de versão: a tradução é a
+                  fiel nossa (KJA só de apoio). Volta ao sair do modo. */}
+              {!targumMode && (
+                <button
+                  onClick={() => setShowVersionPicker(true)}
+                  data-tour="bible-version"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-card border border-white/10 text-xs font-semibold"
+                >
+                  {currentVersion.shortName}
+                  <ChevronDown className="w-3 h-3 text-dark-muted" />
+                </button>
+              )}
             </div>
           )}
         </header>
@@ -1391,13 +1395,15 @@ const BiblePage = () => {
                   <Settings className="w-4 h-4 text-primary" /> Opções de Estudo
                 </h3>
                 <div className="space-y-3">
-                  <button 
-                    onClick={() => setShowVersionPicker(true)}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-dark-bg hover:bg-dark-card-hover transition-colors text-xs font-semibold"
-                  >
-                    <span>Versão: {currentVersion.shortName}</span>
-                    <ChevronDown className="w-4 h-4 opacity-40" />
-                  </button>
+                  {!targumMode && (
+                    <button
+                      onClick={() => setShowVersionPicker(true)}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-dark-bg hover:bg-dark-card-hover transition-colors text-xs font-semibold"
+                    >
+                      <span>Versão: {currentVersion.shortName}</span>
+                      <ChevronDown className="w-4 h-4 opacity-40" />
+                    </button>
+                  )}
                   <div className="p-3 rounded-xl bg-dark-bg">
                     <p className="text-[10px] uppercase tracking-wider text-dark-muted mb-2">Tamanho da Fonte</p>
                     <FontSizeControls fontSize={fontSize} canIncrease={canIncFont} canDecrease={canDecFont} onIncrease={incFont} onDecrease={decFont} />

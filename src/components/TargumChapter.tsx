@@ -52,6 +52,87 @@ interface TargumChapterProps {
 
 const BATCH_SIZE = 6;
 
+// Marcar a palavra em qualquer camada (pedido do Rômulo, 26/12): a
+// transliteração mapeia 1:1 com o original; o português é alinhado
+// pelos significados curtos em português de cada lema (cache na edge).
+// Sem correspondência confiável, nada é inventado: o app mostra as
+// palavras do versículo para a pessoa escolher.
+const PT_STOP = new Set(
+  ("a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela pelos pelas para com sem que e ou mas se ao aos à às " +
+    "meu minha meus minhas teu tua seu sua seus suas nosso nossa ele ela eles elas eu tu nós vós me te lhe lhes vos " +
+    "é são foi foram ser está estão estava como quando onde quem qual isso isto aquilo esse essa este esta esses essas " +
+    "já não sim muito mais menos também só apenas ainda assim então porque pois portanto sobre entre até desde contra perante " +
+    "lhe o a lo la los las mo ma").split(" "),
+);
+const normPt = (w: string) =>
+  w.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+const ptStem = (w: string) => {
+  const n = normPt(w);
+  const stem = n.replace(
+    /(mente|ando|endo|indo|ados|adas|ado|ada|aram|eram|iram|aria|eria|iria|asse|esse|isse|arei|erei|irei|ara|era|ira|ava|eva|iva|ou|eu|iu|am|em|ar|er|ir|a|e|o|s)$/,
+    "",
+  );
+  return stem.length >= 3 ? stem : n;
+};
+const baseStrong = (strong: string) => strong.replace(/^([HG]\d+)[A-Z]$/, "$1");
+
+/** Alinha tokens do português (índice na frase) à palavra do original. */
+function alignPortuguese(
+  translation: string,
+  words: TargumVerse["w"],
+  meanings: Record<string, string>,
+): Map<number, number> {
+  const tokens = translation.split(/\s+/).filter(Boolean);
+  const scored: { token: number; word: number; score: number }[] = [];
+  tokens.forEach((raw, ti) => {
+    const clean = normPt(raw);
+    if (!clean || PT_STOP.has(clean)) return;
+    const stem = ptStem(raw);
+    words.forEach((w, wi) => {
+      let score = 0;
+      const meaning = meanings[baseStrong(w[3])] ?? meanings[w[3]] ?? "";
+      for (const mw of meaning.split(/[^\p{L}]+/u).filter(Boolean)) {
+        const mStem = ptStem(mw);
+        if (!mStem) continue;
+        if (mStem === stem) score = Math.max(score, 10);
+        else if (
+          Math.min(mStem.length, stem.length) >= 4 &&
+          (mStem.startsWith(stem) || stem.startsWith(mStem))
+        )
+          score = Math.max(score, 8);
+        else {
+          let common = 0;
+          while (common < Math.min(mStem.length, stem.length) && mStem[common] === stem[common]) common++;
+          if (common >= 5) score = Math.max(score, 6);
+        }
+      }
+      // Sinônimo consagrado da tradução (Verbo = logos/palavra).
+      const synonyms: Record<string, string[]> = {
+        verbo: ["palavra"], cristo: ["ungido", "messias"], messias: ["ungido", "cristo"],
+      };
+      for (const syn of synonyms[clean] ?? []) {
+        if (meaning.split(/[^\p{L}]+/u).some((mw) => ptStem(mw) === ptStem(syn)))
+          score = Math.max(score, 9);
+      }
+      // Nome próprio: português parecido com a transliteração (Davi~david).
+      const translit = normPt(w[1]);
+      if (clean.length >= 4 && translit.length >= 4 &&
+          (translit.startsWith(clean) || clean.startsWith(translit)))
+        score = Math.max(score, 7);
+      if (score > 0) scored.push({ token: ti, word: wi, score });
+    });
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const out = new Map<number, number>();
+  const usedWords = new Set<number>();
+  for (const c of scored) {
+    if (out.has(c.token) || usedWords.has(c.word)) continue;
+    out.set(c.token, c.word);
+    usedWords.add(c.word);
+  }
+  return out;
+}
+
 type LoadState =
   | { kind: "loading-book" }
   | { kind: "error"; message: string }
@@ -85,6 +166,12 @@ const TargumChapter = ({
   const [fallback, setFallback] = useState<Map<number, string>>(new Map());
   // Toque na palavra: lema/transliteração/Strong/morfologia do dado.
   const [wordInfo, setWordInfo] = useState<{ verse: number; index: number } | null>(null);
+  // Palavra tocada na camada do português e, quando não há
+  // correspondência confiável, o aviso honesto com as palavras do verso.
+  const [ptSel, setPtSel] = useState<{ verse: number; token: number; text: string } | null>(null);
+  const [ptUnmapped, setPtUnmapped] = useState<{ verse: number; text: string; loading?: boolean } | null>(null);
+  const meaningsRef = useRef<Record<string, string>>({});
+  const verseMeaningsRef = useRef<Set<string>>(new Set());
   // Camadas de entendimento: léxico da palavra tocada, gramática do
   // versículo, nuance (IA só ao tocar, com cache) e tempos do capítulo.
   const [lex, setLex] = useState<{ strong: string; entry: LexEntry | null } | null>(null);
@@ -167,6 +254,74 @@ const TargumChapter = ({
     // meanings fora das dependências: só busca quando muda a palavra.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lex, bookAbbrev, chapter]);
+
+  useEffect(() => { meaningsRef.current = meanings; }, [meanings]);
+
+  // Significados de todas as palavras do versículo (cache permanente na
+  // edge), para alinhar o português e destacar a palavra nas 3 camadas.
+  const ensureVerseMeanings = useCallback(async (verse: TargumVerse) => {
+    const key = `${bookAbbrev}:${chapter}:${verse.v}`;
+    if (verseMeaningsRef.current.has(key)) return meaningsRef.current;
+    verseMeaningsRef.current.add(key);
+    const seen = new Set<string>();
+    const lemmas = verse.w
+      .map((w) => ({ strong: baseStrong(w[3]), lemma: w[2], translit: w[1] }))
+      .filter((l) => /^[HG]\d+$/.test(l.strong) && !seen.has(l.strong) && seen.add(l.strong))
+      .filter((l) => !meaningsRef.current[l.strong]);
+    if (lemmas.length === 0) return meaningsRef.current;
+    try {
+      const { data, error } = await supabase.functions.invoke("targum-chapter", {
+        body: { mode: "meanings", book: bookAbbrev, chapter, lemmas },
+      });
+      if (error) throw error;
+      const got = (data as { meanings?: Record<string, string> })?.meanings;
+      if (got) {
+        meaningsRef.current = { ...meaningsRef.current, ...got };
+        setMeanings((cur) => ({ ...cur, ...got }));
+      }
+    } catch (err) {
+      verseMeaningsRef.current.delete(key);
+      console.error("[targum] significados do versículo:", err);
+    }
+    return meaningsRef.current;
+  }, [bookAbbrev, chapter]);
+
+  // Toque numa palavra do original ou da transliteração (1:1).
+  const selectWord = useCallback((verse: TargumVerse, wi: number) => {
+    const n = verse.v;
+    const sameWord = wordInfo?.verse === n && wordInfo?.index === wi;
+    if (!selectedVerses.has(n) || sameWord) onToggleVerse(n);
+    setWordInfo(sameWord ? null : { verse: n, index: wi });
+    setPtSel(null);
+    setPtUnmapped(null);
+    if (!sameWord) void ensureVerseMeanings(verse);
+  }, [wordInfo, selectedVerses, onToggleVerse, ensureVerseMeanings]);
+
+  // Toque numa palavra do português: alinha com o original pelos
+  // significados; sem correspondência confiável, mostra as palavras
+  // do versículo para escolher — nunca inventa a ligação.
+  const selectPortugueseWord = useCallback(async (
+    verse: TargumVerse, token: number, text: string, translation: string,
+  ) => {
+    const n = verse.v;
+    if (ptSel?.verse === n && ptSel.token === token) {
+      if (selectedVerses.has(n)) onToggleVerse(n);
+      setWordInfo(null); setPtSel(null); setPtUnmapped(null);
+      return;
+    }
+    setPtSel({ verse: n, token, text });
+    if (!selectedVerses.has(n)) onToggleVerse(n);
+    setPtUnmapped({ verse: n, text, loading: true });
+    const all = await ensureVerseMeanings(verse);
+    const wi = alignPortuguese(translation, verse.w, all).get(token);
+    if (wi !== undefined) {
+      setWordInfo({ verse: n, index: wi });
+      setPtUnmapped(null);
+    } else {
+      setWordInfo(null);
+      setPtUnmapped({ verse: n, text });
+    }
+  }, [ptSel, selectedVerses, onToggleVerse, ensureVerseMeanings]);
 
   // Nuance da tradução: IA só ao tocar, resultado em cache no servidor.
   const loadNuance = useCallback(async (verseNumber: number, translation: string) => {
@@ -322,6 +477,11 @@ const TargumChapter = ({
           <span className="font-bold">א Modo Targum — {bookName} {chapter}</span>
           <br />
           {TARGUM_NOTICE}
+          <br />
+          <span className="font-semibold">
+            Toque numa palavra — no original, na transliteração ou no
+            português — para ver raiz, família e significado.
+          </span>
         </p>
         {translating && (
           <p className="mt-2 flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
@@ -483,14 +643,7 @@ const TargumChapter = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      // Tocar na palavra marca o versículo (maior área do
-                      // cartão). Tocar de novo na MESMA palavra fecha a
-                      // aula e desmarca; tocar noutra palavra do mesmo
-                      // versículo só troca a aula, sem desmarcar.
-                      const sameWord =
-                        wordInfo?.verse === n && wordInfo?.index === wi;
-                      if (!isSelected || sameWord) onToggleVerse(n);
-                      setWordInfo(sameWord ? null : { verse: n, index: wi });
+                      selectWord(verse, wi);
                     }}
                     className={`rounded px-0.5 transition-colors ${
                       wordInfo?.verse === n && wordInfo?.index === wi
@@ -505,6 +658,72 @@ const TargumChapter = ({
                 </span>
               ))}
             </p>
+            <p className="mt-1 text-[15px] italic leading-relaxed text-dark-muted">
+              {verse.w.map((w, wi) => (
+                <span key={wi}>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); selectWord(verse, wi); }}
+                    className={`rounded px-0.5 transition-colors ${
+                      wordInfo?.verse === n && wordInfo?.index === wi
+                        ? "bg-amber-500/40 font-bold text-dark-text"
+                        : "hover:bg-amber-500/15"
+                    }`}
+                    title="Ver raiz, família e significado"
+                  >
+                    {w[1]}
+                  </button>
+                  {w[1].endsWith("-") ? "" : " "}
+                </span>
+              ))}
+            </p>
+            {translation ? (
+              <>
+                {isFallback && (
+                  <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    KJA — tradução de apoio
+                  </p>
+                )}
+                <p className="font-scripture mt-2 text-[17px] leading-relaxed text-dark-text">
+                  {(() => {
+                    const align = alignPortuguese(translation, verse.w, meanings);
+                    let token = -1;
+                    return (translation.match(/\S+|\s+/g) ?? []).map((part, pi) => {
+                      if (!/\S/.test(part) || !/[\p{L}]/u.test(part)) {
+                        if (/\S/.test(part)) token++;
+                        return <span key={pi}>{part}</span>;
+                      }
+                      token++;
+                      const ti = token;
+                      const active =
+                        (ptSel?.verse === n && ptSel.token === ti) ||
+                        (wordInfo?.verse === n && align.get(ti) === wordInfo.index);
+                      return (
+                        <button
+                          key={pi}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void selectPortugueseWord(verse, ti, part.replace(/[^\p{L}'-]/gu, ""), translation);
+                          }}
+                          className={`rounded px-0.5 transition-colors ${
+                            active ? "bg-amber-500/40 font-bold" : "hover:bg-amber-500/15"
+                          }`}
+                          title="Ver a palavra no original: raiz, família e significado"
+                        >
+                          {part}
+                        </button>
+                      );
+                    });
+                  })()}
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 flex items-center gap-2 text-sm text-dark-muted">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Traduzindo do original…
+              </p>
+            )}
             {wordInfo?.verse === n && verse.w[wordInfo.index] && (() => {
               const w = verse.w[wordInfo.index];
               const lesson = wordLesson(w, book.lang);
@@ -514,6 +733,12 @@ const TargumChapter = ({
                   className="mt-1 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  {ptSel?.verse === n && (
+                    <p className="mb-1">
+                      Você tocou em <span className="font-bold">“{ptSel.text}”</span> no
+                      português — no original é a palavra abaixo.
+                    </p>
+                  )}
                   <p>
                     <span className="font-bold">{w[0]}</span> — <em>{w[1]}</em>
                     {w[2] && <> · lema <span dir={isRtl ? "rtl" : "ltr"}>{w[2]}</span></>}
@@ -529,8 +754,8 @@ const TargumChapter = ({
                       <p className="mt-2">
                         <span className="font-bold">Raiz {entry[4]}</span>
                         {" "}· aparece {entry[2]}× na Bíblia
-                        {meanings[w[3]] && (
-                          <> · <span className="font-semibold">{entry[0]} ({entry[1]})</span> = {meanings[w[3]]}</>
+                        {(meanings[w[3]] ?? meanings[baseStrong(w[3])]) && (
+                          <> · <span className="font-semibold">{entry[0]} ({entry[1]})</span> = {meanings[w[3]] ?? meanings[baseStrong(w[3])]}</>
                         )}
                       </p>
                       {entry[5].length > 0 && (
@@ -613,25 +838,41 @@ const TargumChapter = ({
                 </div>
               );
             })()}
-            <p className="mt-1 text-[15px] italic leading-relaxed text-dark-muted">
-              {transliteration}
-            </p>
-            {translation ? (
-              <>
-                {isFallback && (
-                  <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                    KJA — tradução de apoio
+            {ptUnmapped?.verse === n && (
+              <div
+                className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {ptUnmapped.loading ? (
+                  <p className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Procurando “{ptUnmapped.text}” no original…
                   </p>
+                ) : (
+                  <>
+                    <p>
+                      <span className="font-bold">“{ptUnmapped.text}”</span> não tem uma
+                      palavra correspondente direta neste versículo — pode vir de um
+                      sufixo ou da forma de traduzir. Toque numa palavra do original
+                      para estudar:
+                    </p>
+                    <p className="mt-1.5 flex flex-wrap gap-1.5">
+                      {verse.w.map((w, wi) => (
+                        <button
+                          key={wi}
+                          onClick={(e) => { e.stopPropagation(); selectWord(verse, wi); }}
+                          className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[12px] font-semibold text-amber-800 dark:text-amber-200 active:scale-95"
+                        >
+                          {w[0]} ({w[1]})
+                          {(meanings[baseStrong(w[3])] ?? meanings[w[3]])
+                            ? <> — {meanings[baseStrong(w[3])] ?? meanings[w[3]]}</>
+                            : null}
+                        </button>
+                      ))}
+                    </p>
+                  </>
                 )}
-                <p className="font-scripture mt-2 text-[17px] leading-relaxed text-dark-text">
-                  {translation}
-                </p>
-              </>
-            ) : (
-              <p className="mt-2 flex items-center gap-2 text-sm text-dark-muted">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Traduzindo do original…
-              </p>
+              </div>
             )}
             {!isTitle && (
               <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>

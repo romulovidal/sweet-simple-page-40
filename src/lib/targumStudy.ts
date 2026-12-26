@@ -403,3 +403,43 @@ export function loadLexEntry(strong: string): Promise<LexEntry | null> {
   }
   return pending.then((data) => data[strong] ?? null).catch(() => null);
 }
+
+const occCache = new Map<string, Promise<Record<string, number[]>>>();
+
+/**
+ * Todas as referências (versículos únicos) de uma palavra frequente.
+ * O índice léxico guarda só as 48 primeiras para não pesar a leitura;
+ * a concordância completa vive em /targum/occ/<prefixo>.json (só
+ * palavras com mais de 48 versículos, refs achatadas [livro,cap,vers,…])
+ * e é baixada sob demanda ao abrir o modal "onde mais aparece" —
+ * o maior pedaço tem ~34 KB gzip ('et, 10.946 ocorrências em 6.753
+ * versículos). Retorna null quando a palavra não está lá (as refs do
+ * léxico já são todas).
+ */
+export function loadOccRefs(
+  strong: string,
+): Promise<[number, number, number][] | null> {
+  const m = strong.match(/^([HG])(\d+)/);
+  if (!m) return Promise.resolve(null);
+  const chunk = `${m[1].toLowerCase()}${String(Math.floor(Number(m[2]) / 100)).padStart(2, "0")}`;
+  let pending = occCache.get(chunk);
+  if (!pending) {
+    pending = fetch(`/targum/occ/${chunk}.json`).then(async (res) => {
+      if (!res.ok) throw new Error(`ocorrências ${res.status}`);
+      return (await res.json()) as Record<string, number[]>;
+    });
+    pending.catch(() => occCache.delete(chunk));
+    occCache.set(chunk, pending);
+  }
+  return pending
+    .then((data) => {
+      const flat = data[strong];
+      if (!flat) return null;
+      const refs: [number, number, number][] = [];
+      for (let i = 0; i + 2 < flat.length; i += 3) {
+        refs.push([flat[i], flat[i + 1], flat[i + 2]]);
+      }
+      return refs;
+    })
+    .catch(() => null);
+}

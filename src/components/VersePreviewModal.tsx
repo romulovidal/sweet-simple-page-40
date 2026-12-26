@@ -10,6 +10,7 @@ import {
   type TargumVerse,
 } from "@/lib/targum";
 import { useBackHandler } from "@/hooks/useBackHandler";
+import { loadOccRefs, TARGUM_BOOK_LIST } from "@/lib/targumStudy";
 
 /**
  * Modal de versículo conectado (pedido do Rômulo, 26/12/2026): clicar
@@ -76,6 +77,12 @@ const VersePreviewModal = ({
   // Ocorrências absurdas ('et = 10.946) entram paginadas: a grade
   // mostra um lote por vez e "mostrar mais" acrescenta sem travar.
   const [visibleRefs, setVisibleRefs] = useState(120);
+  // Concordância completa (todas as ocorrências alcançáveis): o léxico
+  // traz só as 48 primeiras refs; ao abrir a lista, busca o restante
+  // sob demanda em /targum/occ/. null = ainda não chegou/sem arquivo
+  // (palavra pouco frequente: as refs do léxico já são todas).
+  const [fullRefs, setFullRefs] = useState<VersePreviewRef[] | null>(null);
+  const [loadingRefs, setLoadingRefs] = useState(false);
   const runRef = useRef(0);
 
   // Novo alvo: versículo abre direto; lista abre na lista de ocorrências.
@@ -83,6 +90,28 @@ const VersePreviewModal = ({
     setShowTargum(display === "targum");
     setCurrent(target?.kind === "verse" ? target : null);
     setVisibleRefs(120);
+    setFullRefs(null);
+    if (target?.kind === "list" && target.strong) {
+      let alive = true;
+      setLoadingRefs(true);
+      loadOccRefs(target.strong)
+        .then((refs) => {
+          if (!alive || !refs) return;
+          setFullRefs(
+            refs.map((r) => {
+              const [abbrev, name] = TARGUM_BOOK_LIST[r[0]] || ["", ""];
+              return { abbrev, name, chapter: r[1], verse: r[2] };
+            }),
+          );
+        })
+        .finally(() => {
+          if (alive) setLoadingRefs(false);
+        });
+      return () => {
+        alive = false;
+      };
+    }
+    setLoadingRefs(false);
   }, [target, display]);
 
   useBackHandler(!!target, onClose);
@@ -241,7 +270,9 @@ const VersePreviewModal = ({
               </p>
               <p className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-300">
                 {isList
-                  ? `${target.total} ocorrências — toque numa referência`
+                  ? `${target.total} ocorrências em ${
+                      (fullRefs ?? target.refs).length
+                    } versículos — toque numa referência`
                   : showTargum
                     ? "א Modo Targum"
                     : versionLabel || "Versão em uso"}
@@ -272,7 +303,7 @@ const VersePreviewModal = ({
         {isList && target.kind === "list" && (
           <div className="mt-4">
             <p className="flex flex-wrap gap-1.5">
-              {target.refs.slice(0, visibleRefs).map((r, i) => (
+              {(fullRefs ?? target.refs).slice(0, visibleRefs).map((r, i) => (
                 <button
                   key={i}
                   onClick={() => setCurrent(r)}
@@ -282,21 +313,26 @@ const VersePreviewModal = ({
                 </button>
               ))}
             </p>
-            {visibleRefs < target.refs.length && (
+            {visibleRefs < (fullRefs ?? target.refs).length && (
               <button
-                onClick={() => setVisibleRefs((n) => n + 240)}
+                onClick={() => setVisibleRefs((n) => n + 480)}
                 className="mt-3 rounded-full bg-amber-500 px-4 py-2 text-[13px] font-bold text-black active:scale-95"
               >
-                Mostrar mais ({target.refs.length - visibleRefs} restantes)
+                Mostrar mais (
+                {(fullRefs ?? target.refs).length - visibleRefs} versículos
+                restantes)
               </button>
             )}
-            {target.total > target.refs.length && (
-              <p className="mt-3 text-xs text-dark-muted">
-                Mostrando {Math.min(visibleRefs, target.refs.length)} de{" "}
-                {target.refs.length} referências carregadas ({target.total}{" "}
-                ocorrências no total).
-              </p>
-            )}
+            <p className="mt-3 text-xs text-dark-muted">
+              {loadingRefs
+                ? "Carregando todas as referências…"
+                : `Mostrando ${Math.min(
+                    visibleRefs,
+                    (fullRefs ?? target.refs).length,
+                  )} de ${(fullRefs ?? target.refs).length} versículos (${
+                    target.total
+                  } ocorrências no total — uma palavra pode aparecer mais de uma vez no mesmo versículo).`}
+            </p>
           </div>
         )}
 

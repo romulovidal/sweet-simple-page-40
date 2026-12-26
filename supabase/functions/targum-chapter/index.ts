@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
     // Significados curtos em português dos lemas da família/raiz
     // (pedido do Rômulo, 26/12): gerados por IA ancorados no lema +
     // transliteração + Strong, cache permanente por lema em
-    // admin_settings (targum_meaning2:<Strong>). Nenhuma glosa de
+    // admin_settings (targum_meaning3:<Strong>). Nenhuma glosa de
     // dicionário de terceiros é usada.
     if (body?.mode === "meanings") {
       const raw = Array.isArray(body?.lemmas) ? body.lemmas : [];
@@ -304,14 +304,28 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: "Lemas inválidos" }, 400);
       }
       const meanings: Record<string, string> = {};
+      // Homógrafos conhecidos: a IA confunde pela grafia mesmo com o
+      // Strong no prompt (H7462 רָעָה "pastorear" saiu "mal" em
+      // 26/12). Trava determinística por Strong exato, antes do
+      // cache e da IA.
+      const HOMOGRAPH_OVERRIDES: Record<string, string> = {
+        H7462: "pastorear, apascentar, cuidar do rebanho",
+        H7451: "mal, mau, perverso",
+      };
+      for (const l of lemmas) {
+        if (HOMOGRAPH_OVERRIDES[l.strong]) {
+          meanings[l.strong] = HOMOGRAPH_OVERRIDES[l.strong];
+        }
+      }
       const { data: savedRows } = await supabase
         .from("admin_settings")
         .select("key, value")
-        .in("key", lemmas.map((l) => `targum_meaning2:${l.strong}`));
+        .in("key", lemmas.map((l) => `targum_meaning3:${l.strong}`));
       for (const row of savedRows ?? []) {
         const m = (row.value as { meaning?: unknown })?.meaning;
         if (typeof m === "string" && m.trim()) {
-          meanings[row.key.replace("targum_meaning2:", "")] = m.trim();
+          const k = row.key.replace("targum_meaning3:", "");
+          if (!meanings[k]) meanings[k] = m.trim();
         }
       }
       const missing = lemmas.filter((l) => !meanings[l.strong]);
@@ -326,7 +340,7 @@ Deno.serve(async (req) => {
                 "Para cada lema recebido (forma de dicionário no original, transliteração e número de Strong), " +
                 "dê o SIGNIFICADO CURTO em português brasileiro: 2 a 6 palavras, os sentidos principais separados por vírgula " +
                 "(ex.: 'guardar, vigiar, preservar'). Se for nome próprio, responda 'nome próprio' seguido de quem/o quê é, curto. " +
-                "ATENÇÃO a homógrafos: a mesma grafia pode ser palavras diferentes — desambigue pelo número de Strong exato e pela transliteração (verbo x substantivo, ex.: pastorear x mal). " +
+                "ATENÇÃO a homógrafos: a mesma grafia pode ser palavras diferentes — desambigue pelo número de Strong exato e pela transliteração. Âncoras: H7462 רָעָה é o VERBO pastorear/apascentar (nunca mal); H7451 רַע é mal/mau; Confira cada Strong antes de responder. " +
                 "Sem explicação longa, sem inglês, sem transliteração repetida. " +
                 'Retorne APENAS JSON válido: {"meanings":{"H1234":"...","G5678":"..."}} com TODOS os Strong pedidos.',
             },
@@ -369,7 +383,7 @@ Deno.serve(async (req) => {
           if (fresh.length > 0) {
             await supabase.from("admin_settings").upsert(
               fresh.map((f) => ({
-                key: `targum_meaning2:${f.strong}`,
+                key: `targum_meaning3:${f.strong}`,
                 value: { meaning: f.meaning, updated_at: new Date().toISOString() },
               })),
               { onConflict: "key" },

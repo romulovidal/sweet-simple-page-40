@@ -775,15 +775,6 @@ const ProfilePage = () => {
         </button>
       </div>
 
-      {/* Créditos (atribuição exigida pela licença dos dados do original;
-          fora do fluxo de leitura, sem destaque — ordem do Rômulo 25/12) */}
-      <div className="px-5 mt-8 mb-4 max-w-2xl mx-auto">
-        <p className="text-[11px] leading-relaxed text-dark-muted/70 text-center">
-          Créditos: texto original e análise do Modo Targum — Tyndale House,
-          Cambridge e STEPBible.org (CC BY 4.0).
-        </p>
-      </div>
-
       {isAdmin && (
         <button onClick={() => navigate("/admin")}
           className="fixed bottom-24 right-5 z-30 bg-primary text-primary-foreground rounded-full w-11 h-11 flex items-center justify-center shadow-lg active:scale-95 transition-transform"

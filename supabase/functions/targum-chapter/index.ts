@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => null) as
-      | { book?: unknown; chapter?: unknown; verses?: unknown }
+      | { book?: unknown; chapter?: unknown; verses?: unknown; mode?: unknown; verse?: unknown; translation?: unknown }
       | null;
     const bookAbbrev = typeof body?.book === "string" ? body.book.trim() : "";
     const chapter = Number(body?.chapter);
@@ -281,6 +281,108 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
+
+    // Nuance da tradução (camada 5): IA só quando a pessoa toca no
+    // selo, resultado em cache permanente por versículo. Só afirma
+    // nuance quando há sentido alternativo real no original.
+    if (body?.mode === "nuance") {
+      const verseNumber = Number(body?.verse);
+      const translation = typeof body?.translation === "string"
+        ? body.translation.slice(0, 2000)
+        : "";
+      if (!Number.isInteger(verseNumber) || verseNumber < 1 || verseNumber > 200) {
+        return jsonResponse({ error: "Versículo inválido" }, 400);
+      }
+      const nuanceKey = `targum_nuance:${meta.code}:${chapter}:${verseNumber}`;
+      const { data: saved } = await supabase
+        .from("admin_settings")
+        .select("value")
+        .eq("key", nuanceKey)
+        .maybeSingle();
+      const savedValue = saved?.value as
+        | { hasNuance?: boolean; title?: string; explanation?: string }
+        | undefined;
+      if (savedValue && typeof savedValue.hasNuance === "boolean") {
+        return jsonResponse({ ...savedValue, cached: true });
+      }
+      const dataRes = await fetch(
+        `${APP_ORIGIN}/targum/${meta.code.toLowerCase()}/${chapter}.json`,
+      );
+      if (!dataRes.ok) {
+        return jsonResponse({ error: "Texto original indisponível", kind: "data_unavailable" }, 502);
+      }
+      const bookData = await dataRes.json() as { name: string; verses: VerseData[] };
+      const verseData = bookData.verses.find((v) => v.v === verseNumber);
+      if (!verseData) {
+        return jsonResponse({ error: "Versículo não está no texto original" }, 404);
+      }
+      const response = await aiChatFetch({
+        model: "google/gemini-3-flash-preview",
+        messages: [
+          {
+            role: "system",
+            content:
+              "Você é um exegeta e linguista bíblico (hebraico, aramaico e grego koiné, NT lido com mentalidade hebraica). " +
+              "Receberá UM versículo no original, palavra a palavra, e a nossa tradução fiel em português. " +
+              "Diga se há NUANCE real: palavra ou construção com outro sentido provável que a tradução precisou escolher, " +
+              "tempo verbal/aspecto que muda a leitura, ordem das palavras com destaque, ou idiomática hebraica por trás do grego. " +
+              "Se não houver nuance real, hasNuance=false — nunca invente nuance. " +
+              "Se houver, explique em português simples (3 a 5 frases): qual palavra, o sentido escolhido, a alternativa e o que muda. " +
+              'Retorne APENAS JSON válido: {"hasNuance":true,"title":"título curto","explanation":"..."} ' +
+              'ou {"hasNuance":false,"title":"","explanation":""}',
+          },
+          {
+            role: "user",
+            content:
+              `${bookData.name} ${chapter}:${verseNumber}\n` +
+              `${versePromptLine(verseData)}\n` +
+              `Nossa tradução fiel: ${translation}`,
+          },
+        ],
+        temperature: 0.2,
+        reasoning_effort: "low",
+        response_format: { type: "json_object" },
+        max_tokens: 1200,
+      });
+      if (!response.ok) {
+        await response.text().catch(() => "");
+        return jsonResponse({ error: "IA indisponível agora", kind: "provider" }, 502);
+      }
+      const data = await response.json().catch(() => null) as {
+        choices?: { message?: { content?: string } }[];
+      } | null;
+      const content = data?.choices?.[0]?.message?.content ?? "";
+      let parsed: { hasNuance?: unknown; title?: unknown; explanation?: unknown } = {};
+      try {
+        parsed = JSON.parse(content.replace(/```(?:json)?/gi, "").trim());
+      } catch {
+        const start = content.indexOf("{");
+        const end = content.lastIndexOf("}");
+        if (start >= 0 && end > start) {
+          try { parsed = JSON.parse(content.slice(start, end + 1)); } catch { /* segue vazio */ }
+        }
+      }
+      if (typeof parsed.hasNuance !== "boolean") {
+        return jsonResponse({ error: "Resposta incompleta da IA", kind: "provider" }, 502);
+      }
+      const result = {
+        hasNuance: parsed.hasNuance,
+        title: typeof parsed.title === "string" ? parsed.title.slice(0, 120) : "",
+        explanation: typeof parsed.explanation === "string"
+          ? parsed.explanation.slice(0, 1500)
+          : "",
+      };
+      await supabase.from("admin_settings").upsert(
+        { key: nuanceKey, value: { ...result, updated_at: new Date().toISOString() } },
+        { onConflict: "key" },
+      );
+      return jsonResponse({
+        ...result,
+        cached: false,
+        provider: response.headers.get("x-atis-ai-provider"),
+        model: response.headers.get("x-atis-ai-model"),
+      });
+    }
 
     const { cache, source } = await readCache(supabase, meta.code, chapter);
 

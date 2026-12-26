@@ -40,6 +40,7 @@ import EstudoShareRedirect from "@/pages/EstudoShareRedirect";
 import CultoShareRedirect from "@/pages/CultoShareRedirect";
 import AdminCultoSelectionsPage from "@/pages/AdminCultoSelectionsPage";
 import PrivacyPage from "@/pages/PrivacyPage";
+import FontesPage from "@/pages/FontesPage";
 import TermsPage from "@/pages/TermsPage";
 import BatismoPage from "@/pages/BatismoPage";
 import BatismoInscricaoPage from "@/pages/BatismoInscricaoPage";
@@ -111,6 +112,7 @@ const AppContent = () => {
             <Route path="/v/:slug" element={<VerseShareRedirect />} />
             <Route path="/e/:slug" element={<EstudoShareRedirect />} />
             <Route path="/c/:slug" element={<CultoShareRedirect />} />
+            <Route path="/fontes" element={<PageTransition><FontesPage /></PageTransition>} />
             <Route path="/privacidade" element={<PageTransition><PrivacyPage /></PageTransition>} />
             <Route path="/termos" element={<PageTransition><TermsPage /></PageTransition>} />
             <Route path="/batismo" element={<PageTransition><BatismoPage /></PageTransition>} />

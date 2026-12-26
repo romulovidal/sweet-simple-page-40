@@ -1303,6 +1303,7 @@ const BiblePage = () => {
                 selectedVerses={selectedVerses}
                 onToggleVerse={toggleVerseSelection}
                 onShareDataChange={setTargumLayers}
+                onOpenVerse={(abbrev, ch, v) => go(readingStep(abbrev, ch, v))}
               />
             ) : (
             <div className="space-y-1 animate-fade-in">

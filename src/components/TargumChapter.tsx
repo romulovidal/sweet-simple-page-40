@@ -3,6 +3,14 @@ import { Check, Loader2, Share2 } from "lucide-react";
 import { getChapter } from "@/services/bibleApi";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  TARGUM_BOOK_LIST,
+  chapterTenses,
+  loadLexEntry,
+  verseGrammar,
+  wordLesson,
+  type LexEntry,
+} from "@/lib/targumStudy";
+import {
   TARGUM_NOTICE,
   loadTargumChapter,
   targumOriginal,
@@ -33,6 +41,8 @@ interface TargumChapterProps {
   onToggleVerse: (verseNumber: number) => void;
   /** Camadas atuais por versículo, para compartilhar os marcados. */
   onShareDataChange: (data: Map<number, TargumShareVerse>) => void;
+  /** Concordância: abre outro versículo já no Modo Targum. */
+  onOpenVerse?: (bookAbbrev: string, chapter: number, verse: number) => void;
 }
 
 const BATCH_SIZE = 6;
@@ -57,6 +67,7 @@ const TargumChapter = ({
   selectedVerses,
   onToggleVerse,
   onShareDataChange,
+  onOpenVerse,
 }: TargumChapterProps) => {
   const [state, setState] = useState<LoadState>({ kind: "loading-book" });
   const [translations, setTranslations] = useState<Map<number, string>>(new Map());
@@ -68,6 +79,12 @@ const TargumChapter = ({
   const [fallback, setFallback] = useState<Map<number, string>>(new Map());
   // Toque na palavra: lema/transliteração/Strong/morfologia do dado.
   const [wordInfo, setWordInfo] = useState<{ verse: number; index: number } | null>(null);
+  // Camadas de entendimento: léxico da palavra tocada, gramática do
+  // versículo, nuance (IA só ao tocar, com cache) e tempos do capítulo.
+  const [lex, setLex] = useState<{ strong: string; entry: LexEntry | null } | null>(null);
+  const [grammarVerse, setGrammarVerse] = useState<number | null>(null);
+  const [showTenses, setShowTenses] = useState(false);
+  const [nuance, setNuance] = useState<Map<number, { loading?: boolean; title?: string; text?: string; error?: string }>>(new Map());
   const runRef = useRef(0);
 
   // Baixa só o capítulo aberto (JSON estático, cache do PWA depois).
@@ -98,6 +115,42 @@ const TargumChapter = ({
   }, [bookAbbrev, chapter]);
 
   const verses = state.kind === "ready" ? state.verses : null;
+
+  // Raiz/família + concordância da palavra tocada (índice estático).
+  useEffect(() => {
+    if (!wordInfo || !verses) return;
+    const word = verses.find((v) => v.v === wordInfo.verse)?.w[wordInfo.index];
+    const strong = word?.[3];
+    if (!strong) { setLex(null); return; }
+    let cancelled = false;
+    loadLexEntry(strong).then((entry) => {
+      if (!cancelled) setLex({ strong, entry });
+    });
+    return () => { cancelled = true; };
+  }, [wordInfo, verses]);
+
+  // Nuance da tradução: IA só ao tocar, resultado em cache no servidor.
+  const loadNuance = useCallback(async (verseNumber: number, translation: string) => {
+    setNuance((cur) => new Map(cur).set(verseNumber, { loading: true }));
+    try {
+      const { data, error } = await supabase.functions.invoke("targum-chapter", {
+        body: { mode: "nuance", book: bookAbbrev, chapter, verse: verseNumber, translation },
+      });
+      if (error) throw error;
+      const d = data as { hasNuance?: boolean; title?: string; explanation?: string };
+      setNuance((cur) => new Map(cur).set(verseNumber, {
+        title: d.hasNuance ? (d.title || "Nuance da tradução") : "Sem nuance especial",
+        text: d.hasNuance
+          ? (d.explanation || "")
+          : "Neste versículo a tradução fiel segue o sentido direto do original, sem outro sentido provável disputando.",
+      }));
+    } catch (err) {
+      console.error("[targum] nuance:", err);
+      setNuance((cur) => new Map(cur).set(verseNumber, {
+        error: "Não foi possível verificar a nuance agora. Toque de novo para tentar.",
+      }));
+    }
+  }, [bookAbbrev, chapter]);
 
   // Tradução em lotes: pede os versículos que ainda faltam, 6 por vez.
   // Lote que falha não derruba os outros; o que faltar no fim entra
@@ -250,6 +303,41 @@ const TargumChapter = ({
         )}
       </div>
 
+      {/* Tempos verbais do capítulo inteiro */}
+      <div className="rounded-xl border border-[hsl(var(--dark-card-hover))] bg-dark-card px-4 py-3">
+        <button
+          onClick={(e) => { e.stopPropagation(); setShowTenses((v) => !v); }}
+          className="flex w-full items-center justify-between text-left"
+          aria-expanded={showTenses}
+        >
+          <span className="text-sm font-bold text-dark-text">⏳ Tempos verbais do capítulo</span>
+          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{showTenses ? "fechar" : "abrir"}</span>
+        </button>
+        {showTenses && (() => {
+          const t = chapterTenses(state.verses, book.lang);
+          return (
+            <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-dark-text">
+              <p>{t.reading}</p>
+              <p className="flex flex-wrap gap-1.5">
+                {t.counts.map((c) => (
+                  <span key={c.label} className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                    {c.label} ×{c.count}
+                  </span>
+                ))}
+              </p>
+              <div className="space-y-1">
+                {t.perVerse.map((pv) => (
+                  <p key={pv.verse} className="text-dark-muted">
+                    <span className="font-bold text-dark-text">v.{pv.verse}</span>{" "}
+                    {pv.labels.join(" → ")}
+                  </p>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
       {displayNumbers.map((n) => {
         const verse = byNumber.get(n);
         if (!verse) {
@@ -352,17 +440,71 @@ const TargumChapter = ({
                 </span>
               ))}
             </p>
-            {wordInfo?.verse === n && verse.w[wordInfo.index] && (
-              <p className="mt-1 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text">
-                <span className="font-bold">{verse.w[wordInfo.index][0]}</span>
-                {" — "}
-                <em>{verse.w[wordInfo.index][1]}</em>
-                {verse.w[wordInfo.index][2] && <> · lema <span dir={isRtl ? "rtl" : "ltr"}>{verse.w[wordInfo.index][2]}</span></>}
-                {verse.w[wordInfo.index][3] && <> · {verse.w[wordInfo.index][3]}</>}
-                {verse.w[wordInfo.index][4] && <> · {verse.w[wordInfo.index][4]}</>}
-                {verse.w[wordInfo.index][5] === "arc" && <> · aramaico</>}
-              </p>
-            )}
+            {wordInfo?.verse === n && verse.w[wordInfo.index] && (() => {
+              const w = verse.w[wordInfo.index];
+              const lesson = wordLesson(w, book.lang);
+              const entry = lex?.strong === w[3] ? lex.entry : null;
+              return (
+                <div
+                  className="mt-1 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <p>
+                    <span className="font-bold">{w[0]}</span> — <em>{w[1]}</em>
+                    {w[2] && <> · lema <span dir={isRtl ? "rtl" : "ltr"}>{w[2]}</span></>}
+                    {w[5] === "arc" && <> · aramaico</>}
+                  </p>
+                  <p className="mt-1 font-bold text-amber-800 dark:text-amber-200">{lesson.headline}</p>
+                  {lesson.meaning && <p className="mt-0.5">{lesson.meaning}</p>}
+                  {lesson.details.length > 0 && (
+                    <p className="mt-0.5 text-dark-muted">{lesson.details.join(" · ")}</p>
+                  )}
+                  {entry && (
+                    <>
+                      <p className="mt-2">
+                        <span className="font-bold">Raiz {entry[4]}</span>
+                        {" "}· aparece {entry[2]}× na Bíblia
+                      </p>
+                      {entry[5].length > 0 && (
+                        <p className="mt-0.5 text-dark-muted">
+                          Mesma família:{" "}
+                          {entry[5].map((f) => `${f[1]} (${f[2]}, ${f[3]}×)`).join(" · ")}
+                        </p>
+                      )}
+                      <p className="mt-1 font-bold">Onde mais aparece</p>
+                      <p className="mt-0.5 flex flex-wrap gap-1.5">
+                        {entry[3].slice(0, 24).map((r, ri) => {
+                          const [abbrev, name] = TARGUM_BOOK_LIST[r[0]] || ["", ""];
+                          const here = abbrev === bookAbbrev && r[1] === chapter && r[2] === n;
+                          return (
+                            <button
+                              key={ri}
+                              disabled={here || !onOpenVerse}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenVerse?.(abbrev, r[1], r[2]);
+                              }}
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                here
+                                  ? "bg-amber-500 text-black"
+                                  : "bg-amber-500/15 text-amber-800 dark:text-amber-200 active:scale-95"
+                              }`}
+                            >
+                              {name} {r[1]}:{r[2]}
+                            </button>
+                          );
+                        })}
+                        {entry[2] > 24 && (
+                          <span className="px-1 py-0.5 text-[11px] text-dark-muted">
+                            e mais {entry[2] - 24} ocorrências
+                          </span>
+                        )}
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
             <p className="mt-1 text-[15px] italic leading-relaxed text-dark-muted">
               {transliteration}
             </p>
@@ -382,6 +524,57 @@ const TargumChapter = ({
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Traduzindo do original…
               </p>
+            )}
+            {!isTitle && (
+              <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={() => setGrammarVerse((cur) => (cur === n ? null : n))}
+                  className="rounded-full bg-amber-500/15 px-3 py-1 text-[12px] font-bold text-amber-800 dark:text-amber-200 active:scale-95"
+                  aria-expanded={grammarVerse === n}
+                >
+                  Gramática do versículo
+                </button>
+                {translation && !isFallback && (
+                  <button
+                    onClick={() => { if (!nuance.get(n)?.loading) void loadNuance(n, translation); }}
+                    className="rounded-full bg-amber-500/15 px-3 py-1 text-[12px] font-bold text-amber-800 dark:text-amber-200 active:scale-95"
+                  >
+                    ◐ Nuance da tradução
+                  </button>
+                )}
+              </div>
+            )}
+            {grammarVerse === n && (
+              <div
+                className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {verseGrammar(verse, book.lang).lines.map((line) => (
+                  <p key={line.label} className="mt-1 first:mt-0">
+                    <span className="font-bold text-amber-800 dark:text-amber-200">{line.label}: </span>
+                    {line.text}
+                  </p>
+                ))}
+              </div>
+            )}
+            {nuance.get(n) && (
+              <div
+                className="mt-2 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-[13px] leading-relaxed text-dark-text"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {nuance.get(n)?.loading ? (
+                  <p className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Conferindo a nuance no original…
+                  </p>
+                ) : nuance.get(n)?.error ? (
+                  <p className="text-destructive">{nuance.get(n)?.error}</p>
+                ) : (
+                  <>
+                    <p className="font-bold text-amber-800 dark:text-amber-200">◐ {nuance.get(n)?.title}</p>
+                    <p className="mt-0.5">{nuance.get(n)?.text}</p>
+                  </>
+                )}
+              </div>
             )}
           </article>
         );

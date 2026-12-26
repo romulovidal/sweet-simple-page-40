@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, BookOpen, Loader2, X } from "lucide-react";
 import { getChapter } from "@/services/bibleApi";
 import { supabase } from "@/integrations/supabase/client";
@@ -72,15 +73,30 @@ const VersePreviewModal = ({
   const [current, setCurrent] = useState<VersePreviewRef | null>(null);
   const [showTargum, setShowTargum] = useState(display === "targum");
   const [state, setState] = useState<VerseState>({ kind: "loading" });
+  // Ocorrências absurdas ('et = 10.946) entram paginadas: a grade
+  // mostra um lote por vez e "mostrar mais" acrescenta sem travar.
+  const [visibleRefs, setVisibleRefs] = useState(120);
   const runRef = useRef(0);
 
   // Novo alvo: versículo abre direto; lista abre na lista de ocorrências.
   useEffect(() => {
     setShowTargum(display === "targum");
     setCurrent(target?.kind === "verse" ? target : null);
+    setVisibleRefs(120);
   }, [target, display]);
 
   useBackHandler(!!target, onClose);
+
+  // Trava a rolagem do fundo enquanto o modal está aberto; a rolagem
+  // válida é a interna da folha (gesto não vaza pra página/menu).
+  useEffect(() => {
+    if (!target) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [target]);
 
   const load = useCallback(async () => {
     if (!current) return;
@@ -186,22 +202,27 @@ const VersePreviewModal = ({
       ? target.title
       : "";
 
-  return (
+  // Portal no body: dentro da página, um ancestral com transform/
+  // animação cria stacking context e o menu inferior (z-50) e o botão
+  // flutuante ficavam SOBRE o modal mesmo com z alto aqui dentro.
+  return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
+      style={{ zIndex: 9999, height: "100dvh", touchAction: "pan-y" }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-lg max-h-[88dvh] flex-col overflow-hidden rounded-t-[2rem] sm:rounded-[2rem] border border-amber-600/40 shadow-2xl animate-fade-up"
+        className="flex w-full max-w-lg flex-col overflow-hidden rounded-t-[2rem] sm:rounded-[2rem] border border-amber-600/40 shadow-2xl animate-fade-up"
         style={{
+          maxHeight: "calc(100dvh - env(safe-area-inset-top, 0px) - 12px)",
+          paddingBottom: "env(safe-area-inset-bottom, 0px)",
           background:
             "linear-gradient(180deg, hsl(var(--dark-bg)) 0%, hsl(var(--dark-card)) 100%)",
         }}
         onClick={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
           <div className="flex items-center gap-2 min-w-0">
@@ -237,8 +258,13 @@ const VersePreviewModal = ({
         </div>
 
         <div
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-5 pb-5"
+          className="px-5 pb-5"
           style={{
+            flex: "1 1 auto",
+            minHeight: 0,
+            overflowY: "auto",
+            overflowX: "hidden",
+            overscrollBehavior: "contain",
             touchAction: "pan-y",
             WebkitOverflowScrolling: "touch",
           }}
@@ -246,7 +272,7 @@ const VersePreviewModal = ({
         {isList && target.kind === "list" && (
           <div className="mt-4">
             <p className="flex flex-wrap gap-1.5">
-              {target.refs.map((r, i) => (
+              {target.refs.slice(0, visibleRefs).map((r, i) => (
                 <button
                   key={i}
                   onClick={() => setCurrent(r)}
@@ -256,9 +282,19 @@ const VersePreviewModal = ({
                 </button>
               ))}
             </p>
+            {visibleRefs < target.refs.length && (
+              <button
+                onClick={() => setVisibleRefs((n) => n + 240)}
+                className="mt-3 rounded-full bg-amber-500 px-4 py-2 text-[13px] font-bold text-black active:scale-95"
+              >
+                Mostrar mais ({target.refs.length - visibleRefs} restantes)
+              </button>
+            )}
             {target.total > target.refs.length && (
               <p className="mt-3 text-xs text-dark-muted">
-                Mostrando {target.refs.length} de {target.total} ocorrências.
+                Mostrando {Math.min(visibleRefs, target.refs.length)} de{" "}
+                {target.refs.length} referências carregadas ({target.total}{" "}
+                ocorrências no total).
               </p>
             )}
           </div>
@@ -366,7 +402,8 @@ const VersePreviewModal = ({
         )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

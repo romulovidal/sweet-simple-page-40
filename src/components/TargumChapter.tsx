@@ -44,8 +44,8 @@ interface TargumChapterProps {
   /** Cor de destaque salva por versículo (Destacar da barra). */
   highlightColors?: Map<number, string>;
   onToggleVerse: (verseNumber: number) => void;
-  /** Camadas atuais por versículo, para compartilhar os marcados. */
-  onShareDataChange: (data: Map<number, TargumShareVerse>) => void;
+  /** Camadas atuais por versículo + total esperado do capítulo. */
+  onShareDataChange: (data: Map<number, TargumShareVerse>, expected: number) => void;
   /** Concordância: abre outro versículo já no Modo Targum. */
   onOpenVerse?: (bookAbbrev: string, chapter: number, verse: number) => void;
 }
@@ -90,7 +90,7 @@ function alignPortuguese(
     const stem = ptStem(raw);
     words.forEach((w, wi) => {
       let score = 0;
-      const meaning = meanings[baseStrong(w[3])] ?? meanings[w[3]] ?? "";
+      const meaning = meanings[w[3]] ?? meanings[baseStrong(w[3])] ?? "";
       for (const mw of meaning.split(/[^\p{L}]+/u).filter(Boolean)) {
         const mStem = ptStem(mw);
         if (!mStem) continue;
@@ -160,7 +160,10 @@ const TargumChapter = ({
   const [translations, setTranslations] = useState<Map<number, string>>(new Map());
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const [loadRetryKey, setLoadRetryKey] = useState(0);
+  const [translateRetryKey, setTranslateRetryKey] = useState(0);
+  const [meaningsRetryKey, setMeaningsRetryKey] = useState(0);
+  const [meaningsError, setMeaningsError] = useState(false);
   // KJA de apoio: só exibição quando a fiel falha em todas as
   // alternativas — nunca gravada no cache como tradução nossa.
   const [fallback, setFallback] = useState<Map<number, string>>(new Map());
@@ -189,10 +192,23 @@ const TargumChapter = ({
   // Baixa só o capítulo aberto (JSON estático, cache do PWA depois).
   useEffect(() => {
     let cancelled = false;
+    // Nada do capítulo anterior vaza para o próximo: palavra tocada,
+    // gramática, nuance, tempos, modal e seleção de português resetam.
     setState({ kind: "loading-book" });
     setTranslations(new Map());
     setFallback(new Map());
     setTranslateError(null);
+    setTranslating(false);
+    setWordInfo(null);
+    setPtSel(null);
+    setPtUnmapped(null);
+    setLex(null);
+    setGrammarVerse(null);
+    setShowTenses(false);
+    setPreview(null);
+    setNuance(new Map());
+    setMeaningsError(false);
+    onShareDataChange(new Map(), 0);
     loadTargumChapter(bookAbbrev, chapter)
       .then((book) => {
         if (cancelled) return;
@@ -211,7 +227,9 @@ const TargumChapter = ({
     return () => {
       cancelled = true;
     };
-  }, [bookAbbrev, chapter]);
+    // onShareDataChange fora das dependências: reset só na troca/retry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookAbbrev, chapter, loadRetryKey]);
 
   const verses = state.kind === "ready" ? state.verses : null;
 
@@ -228,6 +246,25 @@ const TargumChapter = ({
     return () => { cancelled = true; };
   }, [wordInfo, verses]);
 
+  // Significados em lotes de 16 (teto da edge): versículo longo tem até
+  // 35 Strong únicos — pedir todos de uma vez cortava em 16 em silêncio
+  // e desalinhava o português. Pagina até o lote completo.
+  const fetchMeanings = useCallback(async (
+    lemmas: { strong: string; lemma: string; translit: string }[],
+  ): Promise<Record<string, string>> => {
+    const out: Record<string, string> = {};
+    for (let i = 0; i < lemmas.length; i += 16) {
+      const batch = lemmas.slice(i, i + 16);
+      const { data, error } = await supabase.functions.invoke("targum-chapter", {
+        body: { mode: "meanings", book: bookAbbrev, chapter, lemmas: batch },
+      });
+      if (error) throw error;
+      const got = (data as { meanings?: Record<string, string> })?.meanings;
+      if (got) Object.assign(out, got);
+    }
+    return out;
+  }, [bookAbbrev, chapter]);
+
   // Significados da palavra tocada + família (cache permanente na edge).
   useEffect(() => {
     const entry = lex?.entry;
@@ -235,25 +272,32 @@ const TargumChapter = ({
     const wanted = [
       { strong: lex.strong, lemma: entry[0], translit: entry[1] },
       ...entry[5].map((f) => ({ strong: f[0], lemma: f[1], translit: f[2] })),
-    ].filter((l) => /^[HG]\d+$/.test(l.strong));
-    if (wanted.every((l) => meanings[l.strong])) return;
+    // Strong com sufixo (H7462B, H3068G) é palavra real do índice:
+    // filtrar fora era o defeito "família sem significado".
+    ].filter((l) => /^[HG]\d+[A-Z]?$/.test(l.strong));
+    const missing = wanted.filter((l) => !meanings[l.strong]);
+    if (missing.length === 0) return;
     let cancelled = false;
     setMeaningsLoading(true);
-    supabase.functions
-      .invoke("targum-chapter", {
-        body: { mode: "meanings", book: bookAbbrev, chapter, lemmas: wanted },
+    setMeaningsError(false);
+    fetchMeanings(missing)
+      .then((got) => {
+        if (cancelled) return;
+        if (Object.keys(got).length > 0) {
+          meaningsRef.current = { ...meaningsRef.current, ...got };
+          setMeanings((cur) => ({ ...cur, ...got }));
+        }
+        if (missing.some((l) => !got[l.strong])) setMeaningsError(true);
       })
-      .then(({ data, error }) => {
-        if (cancelled || error) return;
-        const got = (data as { meanings?: Record<string, string> })?.meanings;
-        if (got) setMeanings((cur) => ({ ...cur, ...got }));
+      .catch((err) => {
+        console.error("[targum] significados:", err);
+        if (!cancelled) setMeaningsError(true);
       })
-      .catch((err) => console.error("[targum] significados:", err))
       .finally(() => { if (!cancelled) setMeaningsLoading(false); });
     return () => { cancelled = true; };
     // meanings fora das dependências: só busca quando muda a palavra.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lex, bookAbbrev, chapter]);
+  }, [lex, fetchMeanings, meaningsRetryKey]);
 
   useEffect(() => { meaningsRef.current = meanings; }, [meanings]);
 
@@ -265,26 +309,24 @@ const TargumChapter = ({
     verseMeaningsRef.current.add(key);
     const seen = new Set<string>();
     const lemmas = verse.w
-      .map((w) => ({ strong: baseStrong(w[3]), lemma: w[2], translit: w[1] }))
-      .filter((l) => /^[HG]\d+$/.test(l.strong) && !seen.has(l.strong) && seen.add(l.strong))
+      .map((w) => ({ strong: w[3], lemma: w[2], translit: w[1] }))
+      .filter((l) => /^[HG]\d+[A-Z]?$/.test(l.strong) && !seen.has(l.strong) && seen.add(l.strong))
       .filter((l) => !meaningsRef.current[l.strong]);
     if (lemmas.length === 0) return meaningsRef.current;
     try {
-      const { data, error } = await supabase.functions.invoke("targum-chapter", {
-        body: { mode: "meanings", book: bookAbbrev, chapter, lemmas },
-      });
-      if (error) throw error;
-      const got = (data as { meanings?: Record<string, string> })?.meanings;
-      if (got) {
+      const got = await fetchMeanings(lemmas);
+      if (Object.keys(got).length > 0) {
         meaningsRef.current = { ...meaningsRef.current, ...got };
         setMeanings((cur) => ({ ...cur, ...got }));
       }
+      // Lote incompleto não marca como pronto: próximo toque tenta de novo.
+      if (lemmas.some((l) => !got[l.strong])) verseMeaningsRef.current.delete(key);
     } catch (err) {
       verseMeaningsRef.current.delete(key);
       console.error("[targum] significados do versículo:", err);
     }
     return meaningsRef.current;
-  }, [bookAbbrev, chapter]);
+  }, [bookAbbrev, chapter, fetchMeanings]);
 
   // Toque numa palavra do original ou da transliteração (1:1).
   const selectWord = useCallback((verse: TargumVerse, wi: number) => {
@@ -379,6 +421,7 @@ const TargumChapter = ({
         }
       }
       const stillMissing = verses.map((v) => v.v).filter((n) => !got.has(n) && n > 0);
+      let uncovered = stillMissing;
       if (stillMissing.length > 0) {
         failed = true;
         // Fallback KJA (versão que já existe no app), só exibição.
@@ -390,11 +433,18 @@ const TargumChapter = ({
             if (stillMissing.includes(v.number)) fb.set(v.number, v.text);
           }
           setFallback(fb);
+          uncovered = stillMissing.filter((n) => !fb.has(n));
         } catch (err) {
           console.error("[targum] fallback KJA:", err);
         }
       }
-      if (failed) {
+      if (uncovered.length > 0) {
+        // Fiel e KJA falharam: erro honesto, nunca afirmar que mostrou
+        // a KJA nem deixar o cartão em "Traduzindo…" para sempre.
+        setTranslateError(
+          `Não foi possível traduzir agora ${uncovered.length === 1 ? "o versículo" : "os versículos"} ${uncovered.join(", ")} — nem a tradução fiel nem a KJA de apoio vieram.`,
+        );
+      } else if (failed) {
         setTranslateError(
           "A tradução fiel não veio agora para alguns versículos — mostramos a KJA como apoio, marcada em cada cartão.",
         );
@@ -403,7 +453,7 @@ const TargumChapter = ({
       if (runRef.current === run) setTranslating(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verses, bookAbbrev, chapter, retryKey]);
+  }, [verses, bookAbbrev, chapter, translateRetryKey]);
 
   useEffect(() => {
     if (verses) void translateMissing();
@@ -424,7 +474,10 @@ const TargumChapter = ({
 
   // Camadas atuais para o compartilhar dos marcados (BiblePage).
   useEffect(() => {
-    if (!verses) return;
+    if (!verses) {
+      onShareDataChange(new Map(), 0);
+      return;
+    }
     const data = new Map<number, TargumShareVerse>();
     for (const verse of verses) {
       if (verse.v === 0) continue;
@@ -438,7 +491,7 @@ const TargumChapter = ({
         fallback: !translations.has(verse.v),
       });
     }
-    onShareDataChange(data);
+    onShareDataChange(data, verses.filter((v) => v.v > 0).length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verses, translations, fallback]);
 
@@ -456,7 +509,7 @@ const TargumChapter = ({
       <div className="text-center py-16">
         <p className="text-sm text-destructive mb-4">{state.message}</p>
         <button
-          onClick={() => setRetryKey((k) => k + 1)}
+          onClick={() => setLoadRetryKey((k) => k + 1)}
           className="text-primary text-sm font-semibold"
         >
           Tentar novamente
@@ -493,7 +546,7 @@ const TargumChapter = ({
           <p className="mt-2 text-xs text-destructive">
             {translateError}{" "}
             <button
-              onClick={() => setRetryKey((k) => k + 1)}
+              onClick={() => setTranslateRetryKey((k) => k + 1)}
               className="font-bold underline"
             >
               Tentar de novo
@@ -718,10 +771,23 @@ const TargumChapter = ({
                   })()}
                 </p>
               </>
-            ) : (
+            ) : translating ? (
               <p className="mt-2 flex items-center gap-2 text-sm text-dark-muted">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Traduzindo do original…
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-destructive">
+                Não foi possível traduzir este versículo agora.{" "}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTranslateRetryKey((k) => k + 1);
+                  }}
+                  className="font-bold underline"
+                >
+                  Tentar novamente
+                </button>
               </p>
             )}
             {wordInfo?.verse === n && verse.w[wordInfo.index] && (() => {
@@ -770,11 +836,25 @@ const TargumChapter = ({
                                   ? <> — {meanings[f[0]]}</>
                                   : meaningsLoading
                                     ? <> — …</>
-                                    : null}
+                                    : <> — significado indisponível agora</>}
                               </li>
                             ))}
                           </ul>
                         </div>
+                      )}
+                      {meaningsError && !meaningsLoading && (
+                        <p className="mt-1 text-destructive">
+                          Alguns significados não vieram agora.{" "}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMeaningsRetryKey((k) => k + 1);
+                            }}
+                            className="font-bold underline"
+                          >
+                            Tentar novamente
+                          </button>
+                        </p>
                       )}
                       <p className="mt-1 font-bold">Onde mais aparece</p>
                       <p className="mt-0.5 flex flex-wrap gap-1.5">
@@ -864,7 +944,7 @@ const TargumChapter = ({
                           className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[12px] font-semibold text-amber-800 dark:text-amber-200 active:scale-95"
                         >
                           {w[0]} ({w[1]})
-                          {(meanings[baseStrong(w[3])] ?? meanings[w[3]])
+                          {(meanings[w[3]] ?? meanings[baseStrong(w[3])])
                             ? <> — {meanings[baseStrong(w[3])] ?? meanings[w[3]]}</>
                             : null}
                         </button>

@@ -9,6 +9,9 @@ interface AudioBibleProps {
   bookName: string;
   chapter: number;
   enabled: boolean;
+  /** Separa o cache: áudio da versão normal ≠ áudio da tradução fiel. */
+  textScope?: string;
+  label?: string;
 }
 
 const VOICE = "nova";
@@ -42,7 +45,7 @@ async function fetchVerseAudio(cacheKey: string, text: string): Promise<string> 
   return url;
 }
 
-const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled }: AudioBibleProps) => {
+const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled, textScope = "versao", label }: AudioBibleProps) => {
   const [playing, setPlaying] = useState(false);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -57,8 +60,8 @@ const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled }: Audi
       : verses;
 
   const keyFor = useCallback(
-    (verseNum: number) => `${bookName}|${chapter}|${verseNum}|${VOICE}`,
-    [bookName, chapter],
+    (verseNum: number) => `${bookName}|${chapter}|${verseNum}|${textScope}|${VOICE}`,
+    [bookName, chapter, textScope],
   );
 
   useEffect(() => {
@@ -68,6 +71,16 @@ const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled }: Audi
       audioRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    stoppedRef.current = true;
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlaying(false);
+    setPaused(false);
+    setLoading(false);
+    setCurrentVerseIndex(-1);
+  }, [bookName, chapter, textScope]);
 
   // Highlight active verse
   useEffect(() => {
@@ -146,13 +159,18 @@ const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled }: Audi
       setPlaying(true);
       return;
     }
+    if (displayVerses.length === 0) {
+      toast.error(textScope === "targum"
+        ? "Aguarde a tradução fiel terminar neste capítulo para ouvir no Modo Targum."
+        : "Texto ainda não carregou.");
+      return;
+    }
     stoppedRef.current = false;
     versesToReadRef.current = displayVerses;
-    if (displayVerses.length === 0) return;
     setPlaying(true);
     setPaused(false);
     await playIndex(0);
-  }, [displayVerses, paused, playIndex]);
+  }, [displayVerses, paused, playIndex, textScope]);
 
   const handlePause = useCallback(() => {
     audioRef.current?.pause();
@@ -191,7 +209,7 @@ const AudioBible = ({ verses, selectedVerses, bookName, chapter, enabled }: Audi
               ? `Ouvindo ${selectedVerses && selectedVerses.size > 0 ? `${selectedVerses.size} versículos` : "capítulo"}`
               : paused
                 ? "Pausado"
-                : "Ouvir capítulo (IA)"}
+                : label || "Ouvir capítulo (IA)"}
         </span>
         {!playing && !loading && (
           <button

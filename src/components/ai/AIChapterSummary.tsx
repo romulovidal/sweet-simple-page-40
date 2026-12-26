@@ -17,9 +17,10 @@ interface Props {
   chapter: number;
   text: string;
   enabled: boolean;
+  targumMode?: boolean;
 }
 
-const AIChapterSummary = ({ bookName, chapter, text, enabled }: Props) => {
+const AIChapterSummary = ({ bookName, chapter, text, enabled, targumMode }: Props) => {
   const [open, setOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const { content, loading, run, reset } = useAIStream();
@@ -31,9 +32,15 @@ const AIChapterSummary = ({ bookName, chapter, text, enabled }: Props) => {
       reset();
       return;
     }
+    if (!text.trim()) {
+      toast.error(targumMode
+        ? "Aguarde a tradução fiel terminar neste capítulo para resumir no Modo Targum."
+        : "Texto do capítulo ainda não carregou.");
+      return;
+    }
     setOpen(true);
-    run("summary", `${bookName} ${chapter}`, text);
-  }, [open, bookName, chapter, text, run, reset]);
+    run("summary", `${bookName} ${chapter}${targumMode ? " (Modo Targum: original + transliteração + tradução fiel)" : ""}`, text);
+  }, [open, bookName, chapter, text, run, reset, targumMode]);
 
   if (!enabled) return null;
 

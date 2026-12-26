@@ -16,6 +16,7 @@ interface ExegetAIProps {
   reference: string;
   text: string;
   version?: string;
+  targumMode?: boolean;
 }
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/exegetai`;
@@ -35,7 +36,7 @@ function humanError(status: number, err: { error?: string; kind?: string }): str
   return err.error || "Não consegui gerar a exegese agora. Tente de novo.";
 }
 
-const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
+const ExegetAI = ({ reference, text, version, targumMode }: ExegetAIProps) => {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(false);
@@ -44,6 +45,12 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
   useBackHandler(open, () => setOpen(false));
 
   const runExegesis = useCallback(async () => {
+    if (!text.trim()) {
+      toast.error(targumMode
+        ? "Aguarde a tradução fiel terminar neste capítulo para a exegese no Modo Targum."
+        : "Texto ainda não carregou.");
+      return;
+    }
     setOpen(true);
     setContent("");
     setErrorMsg("");
@@ -129,7 +136,7 @@ const ExegetAI = ({ reference, text, version }: ExegetAIProps) => {
     } finally {
       setLoading(false);
     }
-  }, [reference, text]);
+  }, [reference, text, targumMode]);
 
   const shareText = `🧠 ExegettAI — ${reference} (${version || 'ARC'})\n\n${content}\n\n— Bíblia do Atalaia\nhttps://biblia.atalaias.online`;
 

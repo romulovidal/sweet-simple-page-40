@@ -425,21 +425,24 @@ export function loadOccRefs(
   let pending = occCache.get(chunk);
   if (!pending) {
     pending = fetch(`/targum/occ/${chunk}.json`).then(async (res) => {
+      // 404 = nenhum arquivo completo nesta faixa (palavras curtas já
+      // têm todas as refs no léxico). Outro erro é falha de download e
+      // sobe para a tela mostrar erro + tentar de novo — nunca tratar
+      // as 48 primeiras como se fossem todas.
+      if (res.status === 404) return {} as Record<string, number[]>;
       if (!res.ok) throw new Error(`ocorrências ${res.status}`);
       return (await res.json()) as Record<string, number[]>;
     });
     pending.catch(() => occCache.delete(chunk));
     occCache.set(chunk, pending);
   }
-  return pending
-    .then((data) => {
-      const flat = data[strong];
-      if (!flat) return null;
-      const refs: [number, number, number][] = [];
-      for (let i = 0; i + 2 < flat.length; i += 3) {
-        refs.push([flat[i], flat[i + 1], flat[i + 2]]);
-      }
-      return refs;
-    })
-    .catch(() => null);
+  return pending.then((data) => {
+    const flat = data[strong];
+    if (!flat) return null;
+    const refs: [number, number, number][] = [];
+    for (let i = 0; i + 2 < flat.length; i += 3) {
+      refs.push([flat[i], flat[i + 1], flat[i + 2]]);
+    }
+    return refs;
+  });
 }

@@ -83,6 +83,8 @@ const VersePreviewModal = ({
   // (palavra pouco frequente: as refs do léxico já são todas).
   const [fullRefs, setFullRefs] = useState<VersePreviewRef[] | null>(null);
   const [loadingRefs, setLoadingRefs] = useState(false);
+  const [refsError, setRefsError] = useState(false);
+  const [refsRetryKey, setRefsRetryKey] = useState(0);
   const runRef = useRef(0);
 
   // Novo alvo: versículo abre direto; lista abre na lista de ocorrências.
@@ -91,18 +93,29 @@ const VersePreviewModal = ({
     setCurrent(target?.kind === "verse" ? target : null);
     setVisibleRefs(120);
     setFullRefs(null);
+    setRefsError(false);
     if (target?.kind === "list" && target.strong) {
       let alive = true;
       setLoadingRefs(true);
       loadOccRefs(target.strong)
         .then((refs) => {
-          if (!alive || !refs) return;
+          if (!alive) return;
+          if (!refs) {
+            // Léxico truncado em 48 sem arquivo completo = lista
+            // incompleta: erro honesto, nunca 48 como se fossem todas.
+            if (target.refs.length >= 48) setRefsError(true);
+            return;
+          }
           setFullRefs(
             refs.map((r) => {
               const [abbrev, name] = TARGUM_BOOK_LIST[r[0]] || ["", ""];
               return { abbrev, name, chapter: r[1], verse: r[2] };
             }),
           );
+        })
+        .catch((err) => {
+          console.error("[targum] concordância completa:", err);
+          if (alive) setRefsError(true);
         })
         .finally(() => {
           if (alive) setLoadingRefs(false);
@@ -112,9 +125,16 @@ const VersePreviewModal = ({
       };
     }
     setLoadingRefs(false);
-  }, [target, display]);
+  }, [target, display, refsRetryKey]);
 
-  useBackHandler(!!target, onClose);
+  useBackHandler(
+    !!target,
+    () => {
+      if (target?.kind === "list" && current) setCurrent(null);
+      else onClose();
+    },
+    current ? "verse" : "list",
+  );
 
   // Trava a rolagem do fundo enquanto o modal está aberto; a rolagem
   // válida é a interna da folha (gesto não vaza pra página/menu).
@@ -279,9 +299,13 @@ const VersePreviewModal = ({
               </p>
               <p className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-300">
                 {isList
-                  ? `${target.total} ocorrências em ${
-                      (fullRefs ?? target.refs).length
-                    } versículos — toque numa referência`
+                  ? loadingRefs
+                    ? `${target.total} ocorrências — carregando todas as referências…`
+                    : refsError
+                      ? `${target.total} ocorrências — lista incompleta agora`
+                      : `${target.total} ocorrências em ${
+                          (fullRefs ?? target.refs).length
+                        } versículos — toque numa referência`
                   : showTargum
                     ? "א Modo Targum"
                     : versionLabel || "Versão em uso"}
@@ -332,16 +356,29 @@ const VersePreviewModal = ({
                 restantes)
               </button>
             )}
-            <p className="mt-3 text-xs text-dark-muted">
-              {loadingRefs
-                ? "Carregando todas as referências…"
-                : `Mostrando ${Math.min(
-                    visibleRefs,
-                    (fullRefs ?? target.refs).length,
-                  )} de ${(fullRefs ?? target.refs).length} versículos (${
-                    target.total
-                  } ocorrências no total — uma palavra pode aparecer mais de uma vez no mesmo versículo).`}
-            </p>
+            {refsError && !loadingRefs ? (
+              <p className="mt-3 text-xs text-destructive">
+                Não foi possível carregar todas as referências — acima estão
+                só as primeiras {target.refs.length}.{" "}
+                <button
+                  onClick={() => setRefsRetryKey((k) => k + 1)}
+                  className="font-bold underline"
+                >
+                  Tentar novamente
+                </button>
+              </p>
+            ) : (
+              <p className="mt-3 text-xs text-dark-muted">
+                {loadingRefs
+                  ? "Carregando todas as referências…"
+                  : `Mostrando ${Math.min(
+                      visibleRefs,
+                      (fullRefs ?? target.refs).length,
+                    )} de ${(fullRefs ?? target.refs).length} versículos (${
+                      target.total
+                    } ocorrências no total — uma palavra pode aparecer mais de uma vez no mesmo versículo).`}
+              </p>
+            )}
           </div>
         )}
 
@@ -415,7 +452,14 @@ const VersePreviewModal = ({
               </>
             ) : (
               <p className="mt-3 text-sm text-destructive">
-                Não foi possível traduzir agora.
+                Não foi possível traduzir agora — nem a fiel nem a KJA de
+                apoio vieram.{" "}
+                <button
+                  onClick={() => void load()}
+                  className="font-bold underline"
+                >
+                  Tentar novamente
+                </button>
               </p>
             )}
           </div>

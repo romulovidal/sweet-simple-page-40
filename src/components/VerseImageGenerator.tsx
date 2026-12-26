@@ -419,26 +419,34 @@ const VerseImageGenerator = ({ text, reference, open, onClose, version }: VerseI
     ctx.fillText("\u201C", textX, HEIGHT * 0.18);
     ctx.globalAlpha = 1;
 
-    // Verse text (limpando número inicial se houver)
-    ctx.font = `italic ${scaledFontSize}px ${selectedFont.family}`;
+    // Verse text (limpando número inicial se houver). Parágrafos por
+    // \n (três camadas do Targum) quebram linha de verdade, e a fonte
+    // encolhe até caber — nunca corta camada em silêncio.
     const cleanText = text.replace(/^\d+\s*/, "");
-    const words = cleanText.split(" ");
-    const lines: string[] = [];
-    let currentLine = "";
-
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      if (ctx.measureText(testLine).width > maxWidth && currentLine) {
-        lines.push(currentLine);
-        currentLine = word;
-      } else {
-        currentLine = testLine;
+    let fitSize = scaledFontSize;
+    let lines: string[] = [];
+    for (;;) {
+      ctx.font = `italic ${fitSize}px ${selectedFont.family}`;
+      lines = [];
+      for (const paragraph of cleanText.split("\n")) {
+        if (!paragraph.trim()) { lines.push(""); continue; }
+        let currentLine = "";
+        for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+          const testLine = currentLine ? `${currentLine} ${word}` : word;
+          if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+            lines.push(currentLine);
+            currentLine = word;
+          } else {
+            currentLine = testLine;
+          }
+        }
+        if (currentLine) lines.push(currentLine);
       }
+      if (lines.length * fitSize * 1.5 <= HEIGHT * 0.62 || fitSize <= 20) break;
+      fitSize -= 4;
     }
-
-    if (currentLine) lines.push(currentLine);
-
-    const lineHeight = scaledFontSize * 1.5;
+    ctx.font = `italic ${fitSize}px ${selectedFont.family}`;
+    const lineHeight = fitSize * 1.5;
     const totalTextHeight = lines.length * lineHeight;
     const startY = (HEIGHT - totalTextHeight) / 2;
 

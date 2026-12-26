@@ -147,7 +147,7 @@ const BiblePage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [chapterRequestKey, setChapterRequestKey] = useState(0);
-  const [imageVerse, setImageVerse] = useState<{ text: string; reference: string } | null>(null);
+  const [imageVerse, setImageVerse] = useState<{ text: string; reference: string; version?: string } | null>(null);
   const [bibleVersion, setBibleVersion] = useLocalStorage<string>("bible-version", DEFAULT_VERSION_ID);
   const [showVersionPicker, setShowVersionPicker] = useState(false);
 
@@ -157,6 +157,7 @@ const BiblePage = () => {
   // ou KJA de apoio): compartilhar marcados e ferramentas analisam o
   // Targum completo, não só o texto da versão normal.
   const [targumLayers, setTargumLayers] = useState<Map<number, TargumShareVerse>>(new Map());
+  const [targumExpected, setTargumExpected] = useState(0);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
@@ -235,6 +236,14 @@ const BiblePage = () => {
       trackEvent("chapter_view", { book: book.apiAbbrev, chapter: step.chapter });
     }
   }, [step, replace]);
+
+  // Camadas do Targum são do capítulo aberto: trocar de livro/capítulo
+  // limpa na hora (nunca compartilhar/analisar camada do capítulo
+  // anterior com referência nova).
+  useEffect(() => {
+    setTargumLayers(new Map());
+    setTargumExpected(0);
+  }, [selectedBook?.apiAbbrev, selectedChapter]);
 
   // Entrada na tela: deep-link/recarregar num passo fundo semeia o pai
   // (livros -> capítulos -> versículos -> leitura) para o voltar cair um passo de
@@ -553,6 +562,29 @@ const BiblePage = () => {
       .filter(Boolean)
       .join("\n\n"), [targumLayers]);
 
+  // Texto das ferramentas no Targum: só completo (todas as camadas de
+  // todos os versículos pedidos). Incompleto = vazio, e a ferramenta
+  // avisa para aguardar — nunca analisa a versão normal nem texto
+  // parcial em silêncio.
+  const targumCompleteText = useCallback((nums: number[]) => {
+    if (nums.length === 0 || nums.some((n) => !targumLayers.has(n))) return "";
+    return targumToolText(nums);
+  }, [targumLayers, targumToolText]);
+  const targumChapterNums = useCallback(
+    () => [...targumLayers.keys()].sort((a, b) => a - b),
+    [targumLayers],
+  );
+  const targumChapterComplete =
+    targumExpected > 0 && targumLayers.size >= targumExpected;
+  const targumChapterText = targumChapterComplete
+    ? targumCompleteText(targumChapterNums())
+    : "";
+  const warnTargumIncomplete = useCallback(() => {
+    toast.error(
+      "Aguarde a tradução fiel terminar neste capítulo para usar esta ferramenta no Modo Targum.",
+    );
+  }, []);
+
   const getVerseHighlight = useCallback((verseNumber: number) => {
     if (!selectedBook || !selectedChapter) return undefined;
     const ref = `${selectedBook.name} ${selectedChapter}:${verseNumber}`;
@@ -615,6 +647,15 @@ const BiblePage = () => {
     if (targumMode && selectedBook && selectedChapter) {
       const sorted = Array.from(selectedVerses).sort((a, b) => a - b);
       const layers = sorted.map((n) => targumLayers.get(n)).filter(Boolean) as TargumShareVerse[];
+      if (layers.length !== sorted.length) {
+        // Nunca cair em silêncio para a versão normal nem compartilhar
+        // marcados faltando camada: avisa quais faltam.
+        const missing = sorted.filter((n) => !targumLayers.has(n));
+        toast.error(
+          `Ainda falta a tradução do Modo Targum ${missing.length === 1 ? "do versículo" : "dos versículos"} ${missing.join(", ")}. Aguarde terminar para compartilhar nas três camadas.`,
+        );
+        return;
+      }
       if (layers.length > 0) {
         const reference = `${selectedBook.name} ${selectedChapter}:${sorted.join(",")}`;
         const body = layers
@@ -752,10 +793,52 @@ const BiblePage = () => {
   };
 
   const handleImageSelected = () => {
+    if (targumMode && selectedBook && selectedChapter) {
+      const sorted = Array.from(selectedVerses).sort((a, b) => a - b);
+      const layers = sorted.map((n) => targumLayers.get(n));
+      if (layers.some((l) => !l)) {
+        warnTargumIncomplete();
+        return;
+      }
+      const reference = `${selectedBook.name} ${selectedChapter}:${sorted.join(",")}`;
+      const text = (layers as TargumShareVerse[])
+        .map((l) => `${l.original}\n${l.transliteration}\n"${l.translation}"${l.fallback ? " (KJA — tradução de apoio)" : ""}`)
+        .join("\n\n");
+      setImageVerse({ text, reference, version: "Modo Targum" });
+      return;
+    }
     const { text, reference } = buildShareContent();
     if (reference) {
       setImageVerse({ text, reference });
     }
+  };
+
+  const openPresentation = () => {
+    if (targumMode) {
+      const nums = selectedVerses.size > 0
+        ? Array.from(selectedVerses).sort((a, b) => a - b)
+        : targumChapterNums();
+      if (!targumChapterComplete && selectedVerses.size === 0) {
+        warnTargumIncomplete();
+        return;
+      }
+      if (nums.length === 0 || nums.some((n) => !targumLayers.has(n))) {
+        warnTargumIncomplete();
+        return;
+      }
+    }
+    setShowPresentation(true);
+  };
+
+  const openCompare = () => {
+    if (targumMode) {
+      const nums = Array.from(selectedVerses).sort((a, b) => a - b);
+      if (nums.length === 0 || nums.some((n) => !targumLayers.has(n))) {
+        warnTargumIncomplete();
+        return;
+      }
+    }
+    setShowCompare(true);
   };
 
   const handleSaveVerse = (verse: BibleVerse) => {
@@ -993,7 +1076,7 @@ const BiblePage = () => {
               </button>
               {appFeatures.presentation_mode && (
                 <button
-                  onClick={() => setShowPresentation(true)}
+                  onClick={openPresentation}
                   data-tour="bible-presentation"
                   className="hidden lg:flex w-8 h-8 rounded-full bg-dark-card border border-white/10 items-center justify-center"
                   title="Modo Apresentação"
@@ -1119,14 +1202,14 @@ const BiblePage = () => {
                     <span className="hidden lg:inline text-[10px] font-medium text-dark-text">Imagem</span>
                   </div>
                   <div className="flex flex-col items-center gap-1 shrink-0">
-                    <button onClick={() => setShowCompare(true)} data-tour="bible-action-compare" title="Comparar versões" aria-label="Comparar versões" className="h-11 w-11 rounded-xl bg-primary/15 hover:bg-primary/25 active:scale-95 transition-all flex items-center justify-center">
+                    <button onClick={openCompare} data-tour="bible-action-compare" title="Comparar versões" aria-label="Comparar versões" className="h-11 w-11 rounded-xl bg-primary/15 hover:bg-primary/25 active:scale-95 transition-all flex items-center justify-center">
                       <GitCompareArrows className="w-[18px] h-[18px] text-primary" />
                     </button>
                     <span className="hidden lg:inline text-[10px] font-medium text-dark-text">Comparar</span>
                   </div>
                   {appFeatures.presentation_mode && (
                     <div className="hidden lg:flex flex-col items-center gap-1 shrink-0">
-                      <button onClick={() => setShowPresentation(true)} title="Modo Apresentação" aria-label="Modo Apresentação" className="h-11 w-11 rounded-xl bg-primary/15 hover:bg-primary/25 active:scale-95 transition-all flex items-center justify-center">
+                      <button onClick={openPresentation} title="Modo Apresentação" aria-label="Modo Apresentação" className="h-11 w-11 rounded-xl bg-primary/15 hover:bg-primary/25 active:scale-95 transition-all flex items-center justify-center">
                         <Monitor className="w-[18px] h-[18px] text-primary" />
                       </button>
                       <span className="hidden lg:inline text-[10px] font-medium text-dark-text">Apresentar</span>
@@ -1156,8 +1239,8 @@ const BiblePage = () => {
                     }
                     selRanges.push(s === e ? `${s}` : `${s}-${e}`);
                     const selRef = `${selectedBook.name} ${selectedChapter}:${selRanges.join(",")}`;
-                    const selText = targumMode && targumLayers.size > 0
-                      ? targumToolText(sortedSel)
+                    const selText = targumMode
+                      ? targumCompleteText(sortedSel)
                       : selTexts.map((v) => `${v.number} ${v.text}`).join("\n");
                     return (
                       <>
@@ -1173,7 +1256,7 @@ const BiblePage = () => {
                         />
                         <AIWordMeaning reference={selRef} text={selText} enabled={aiFeatures.word_meaning} label="Significado" />
                         <AITimeline reference={selRef} text={selText} enabled={aiFeatures.timeline} label="Linha do Tempo" />
-                        {(isAdmin || isAuxiliar) && (
+                        {(isAdmin || isAuxiliar) && selText && (
                           <ScheduleDailyVerseButton
                             reference={selRef}
                             text={selText}
@@ -1240,11 +1323,25 @@ const BiblePage = () => {
         {/* Audio Bible */}
         {!loading && !error && verses.length > 0 && (
           <AudioBible
-            verses={verses}
-            selectedVerses={selectedVerses}
+            verses={targumMode
+              ? (selectedVerses.size > 0
+                  ? [...selectedVerses].some((n) => !targumLayers.has(n))
+                    ? []
+                    : Array.from(selectedVerses).sort((a, b) => a - b)
+                  : targumChapterComplete
+                    ? targumChapterNums()
+                    : []
+                )
+                  .map((n) => targumLayers.get(n))
+                  .filter(Boolean)
+                  .map((l) => ({ number: (l as TargumShareVerse).verse, text: (l as TargumShareVerse).translation }))
+              : verses}
+            selectedVerses={targumMode ? undefined : selectedVerses}
             bookName={selectedBook.name}
             chapter={selectedChapter}
             enabled={appFeatures.audio_bible}
+            textScope={targumMode ? "targum" : "versao"}
+            label={targumMode ? "Ouvir tradução fiel (IA)" : undefined}
           />
         )}
 
@@ -1253,8 +1350,11 @@ const BiblePage = () => {
           <AIChapterSummary
             bookName={selectedBook.name}
             chapter={selectedChapter}
-            text={verses.map((v) => `${v.number} ${v.text}`).join("\n")}
+            text={targumMode
+              ? targumChapterText
+              : verses.map((v) => `${v.number} ${v.text}`).join("\n")}
             enabled={aiFeatures.summary}
+            targumMode={targumMode}
           />
         )}
 
@@ -1308,6 +1408,7 @@ const BiblePage = () => {
             </div>
             {targumMode ? (
               <TargumChapter
+                key={`${selectedBook.apiAbbrev}-${selectedChapter}`}
                 bookAbbrev={selectedBook.apiAbbrev}
                 bookName={selectedBook.name}
                 chapter={selectedChapter}
@@ -1329,7 +1430,10 @@ const BiblePage = () => {
                   )
                 }
                 onToggleVerse={toggleVerseSelection}
-                onShareDataChange={setTargumLayers}
+                onShareDataChange={(data, expected) => {
+                  setTargumLayers(data);
+                  setTargumExpected(expected);
+                }}
                 onOpenVerse={(abbrev, ch, v) => go(readingStep(abbrev, ch, v))}
               />
             ) : (
@@ -1457,7 +1561,7 @@ const BiblePage = () => {
           <VerseImageGenerator
             text={imageVerse.text}
             reference={imageVerse.reference}
-            version={getVersionById(bibleVersion).shortName}
+            version={imageVerse.version ?? getVersionById(bibleVersion).shortName}
             open={!!imageVerse}
             onClose={() => setImageVerse(null)}
           />
@@ -1471,6 +1575,7 @@ const BiblePage = () => {
             chapter={selectedChapter}
             verseNumbers={[...selectedVerses].sort((a, b) => a - b)}
             currentVersionId={bibleVersion}
+            targumLayers={targumMode ? targumLayers : undefined}
           />
         )}
         {versionPickerModal}
@@ -1496,16 +1601,27 @@ const BiblePage = () => {
           return aiFeatures.exegetai ? (
               <ExegetAI
                 reference={ref}
-                text={targumMode && hasSelection && targumLayers.size > 0
-                  ? targumToolText(sortedSel)
+                text={targumMode
+                  ? hasSelection
+                    ? targumCompleteText(sortedSel)
+                    : targumChapterText
                   : targetVerses.map((v) => `${v.number} ${v.text}`).join("\n")}
-                version={targumMode && hasSelection ? "Targum (original + transliteração + tradução fiel)" : getVersionById(bibleVersion).shortName}
+                version={targumMode ? "Targum (original + transliteração + tradução fiel)" : getVersionById(bibleVersion).shortName}
+                targumMode={targumMode}
               />
             ) : null;
         })()}
         {showPresentation && selectedBook && selectedChapter && (
           <PresentationMode
-            verses={verses}
+            verses={targumMode
+              ? targumChapterNums().map((n) => {
+                  const l = targumLayers.get(n)!;
+                  return {
+                    number: n,
+                    text: `${l.original}\n${l.transliteration}\n"${l.translation}"${l.fallback ? " (KJA — tradução de apoio)" : ""}`,
+                  };
+                })
+              : verses}
             bookName={selectedBook.name}
             chapter={selectedChapter}
             selectedVerses={selectedVerses.size > 0 ? selectedVerses : undefined}

@@ -43,6 +43,10 @@ const PresentationMode = ({ verses, bookName, chapter, selectedVerses, onClose }
   }, []);
 
   useEffect(() => {
+    setCurrentIndex(0);
+  }, [bookName, chapter, selectedVerses]);
+
+  useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); goNext(); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); goPrev(); }
@@ -80,8 +84,12 @@ const PresentationMode = ({ verses, bookName, chapter, selectedVerses, onClose }
 
       {/* Content */}
       <div className="max-w-4xl px-8 text-center">
-        <p className="text-white text-3xl md:text-5xl lg:text-6xl font-serif leading-relaxed mb-8">
-          "{currentVerse.text}"
+        <p className={`text-white font-serif leading-relaxed mb-8 whitespace-pre-line ${
+          currentVerse.text.includes("\n")
+            ? "text-xl md:text-3xl lg:text-4xl"
+            : "text-3xl md:text-5xl lg:text-6xl"
+        }`}>
+          {currentVerse.text.includes("\n") ? currentVerse.text : `"${currentVerse.text}"`}
         </p>
         <p className="text-white/60 text-lg md:text-xl">
           {bookName} {chapter}:{currentVerse.number}

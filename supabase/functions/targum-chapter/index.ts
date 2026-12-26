@@ -262,7 +262,13 @@ function loadLexShard(chunk: string): Promise<Record<string, LexEntry> | null> {
   let pending = lexShardCache.get(chunk);
   if (!pending) {
     pending = fetch(`${APP_ORIGIN}/targum/lex/${chunk}.json`)
-      .then(async (res) => (res.ok ? await res.json() as Record<string, LexEntry> : null))
+      .then(async (res) => {
+        if (res.ok) return await res.json() as Record<string, LexEntry>;
+        // Shard que não existe = nenhum Strong daquela faixa existe:
+        // rejeita o lema (400), não é indisponibilidade.
+        if (res.status === 404) return {};
+        return null;
+      })
       .catch(() => null);
     pending.then((data) => { if (!data) lexShardCache.delete(chunk); });
     lexShardCache.set(chunk, pending);
@@ -280,19 +286,26 @@ interface ValidatedLemma { strong: string; lemma: string; translit: string }
  */
 async function validateLemmas(
   raw: unknown[],
-): Promise<{ valid: ValidatedLemma[]; rejected: string[]; lexUnavailable: boolean }> {
+): Promise<{ valid: ValidatedLemma[]; rejected: string[]; lexUnavailable: boolean; truncated: number }> {
   const requested: { strong: string; lemmaHint: string }[] = [];
   const seen = new Set<string>();
+  let truncated = 0;
   for (const l of raw) {
     const o = l as { strong?: unknown; lemma?: unknown };
-    const strong = typeof o?.strong === "string" ? o.strong.trim().toUpperCase() : "";
-    if (!/^[HG]\d{1,5}[A-Z]?$/.test(strong) || seen.has(strong)) continue;
+    const rawStrong = typeof o?.strong === "string" ? o.strong.trim().toUpperCase() : "";
+    const m = rawStrong.match(/^([HG])(\d{1,5})([A-Z]?)$/);
+    if (!m) continue;
+    // Forma canônica do índice: número com 4 dígitos (G26 -> G0026).
+    const strong = `${m[1]}${m[2].padStart(4, "0")}${m[3]}`;
+    if (seen.has(strong)) continue;
     seen.add(strong);
+    // Teto de 16 por chamada: o excedente é reportado (truncated),
+    // nunca cortado em silêncio — o cliente pagina em lotes de 16.
+    if (requested.length >= 16) { truncated++; continue; }
     requested.push({
       strong,
       lemmaHint: typeof o?.lemma === "string" ? o.lemma.slice(0, 60) : "",
     });
-    if (requested.length >= 16) break;
   }
   const chunks = new Map<string, Promise<Record<string, LexEntry> | null>>();
   for (const r of requested) {
@@ -330,7 +343,7 @@ async function validateLemmas(
     }
     valid.push({ strong: r.strong, lemma: entry[0], translit: String(entry[1] ?? "") });
   }
-  return { valid, rejected, lexUnavailable };
+  return { valid, rejected, lexUnavailable, truncated };
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -385,7 +398,7 @@ Deno.serve(async (req) => {
     // dicionário de terceiros é usada.
     if (body?.mode === "meanings") {
       const raw = Array.isArray(body?.lemmas) ? body.lemmas : [];
-      const { valid: lemmas, rejected, lexUnavailable } = await validateLemmas(raw);
+      const { valid: lemmas, rejected, lexUnavailable, truncated } = await validateLemmas(raw);
       if (lemmas.length === 0) {
         return jsonResponse(
           lexUnavailable
@@ -404,9 +417,12 @@ Deno.serve(async (req) => {
         H7451: "mal, mau, perverso",
       };
       for (const l of lemmas) {
-        if (HOMOGRAPH_OVERRIDES[l.strong]) {
-          meanings[l.strong] = HOMOGRAPH_OVERRIDES[l.strong];
-        }
+        // Strong com sufixo casa com o override da base (H7462B ->
+        // H7462 pastorear; H7451C -> H7451 mal): sem isso a trava de
+        // homógrafo nunca alcançava a palavra real do texto.
+        const base = l.strong.replace(/^([HG]\d+)[A-Z]$/, "$1");
+        const override = HOMOGRAPH_OVERRIDES[l.strong] ?? HOMOGRAPH_OVERRIDES[base];
+        if (override) meanings[l.strong] = override;
       }
       const { data: savedRows } = await supabase
         .from("admin_settings")
@@ -494,7 +510,7 @@ Deno.serve(async (req) => {
           await response.text().catch(() => "");
         }
       }
-      return jsonResponse({ meanings, cached: missing.length === 0, rejected });
+      return jsonResponse({ meanings, cached: missing.length === 0, rejected, truncated });
     }
 
     // Nuance da tradução (camada 5): IA só quando a pessoa toca no

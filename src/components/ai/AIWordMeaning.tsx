@@ -27,6 +27,10 @@ const AIWordMeaning = ({ reference, text, enabled, label }: Props) => {
   useBackHandler(open, () => setOpen(false));
 
   const handleOpen = useCallback(() => {
+    if (!text.trim()) {
+      toast.error("Aguarde a tradução fiel terminar para usar esta ferramenta no Modo Targum.");
+      return;
+    }
     setOpen(true);
     reset();
     run("word-meaning", reference, text);

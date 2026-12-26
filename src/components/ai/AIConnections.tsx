@@ -30,14 +30,90 @@ const REF_NAMES: [string, string][] = [
   ...TARGUM_BOOK_LIST.map(([abbrev, name]) => [name, abbrev] as [string, string]),
   ...Object.entries(REF_ALIASES).map(([name, abbrev]) => [name, abbrev] as [string, string]),
 ].sort((a, b) => b[0].length - a[0].length);
+
+// A IA escreve de vários jeitos: "1Coríntios 1:1" (número colado, print
+// do Rômulo 26/12), "1 Pedro", "II Reis", "1ª João", sem acento
+// ("Genesis", "Joao"), abreviado ("1Co", "Sl.") e com intervalo
+// ("Gênesis 1:6-7"). O reconhecedor aceita todas essas variantes.
+const ACCENT_CLASS: Record<string, string> = {
+  a: "[aáàâã]", á: "[aáàâã]", à: "[aáàâã]", â: "[aáàâã]", ã: "[aáàâã]",
+  e: "[eéèê]", é: "[eéèê]", è: "[eéèê]", ê: "[eéèê]",
+  i: "[iíìî]", í: "[iíìî]", ì: "[iíìî]", î: "[iíìî]",
+  o: "[oóòôõ]", ó: "[oóòôõ]", ò: "[oóòôõ]", ô: "[oóòôõ]", õ: "[oóòôõ]",
+  u: "[uúùû]", ú: "[uúùû]", ù: "[uúùû]", û: "[uúùû]",
+  c: "[cç]", ç: "[cç]",
+};
+const ORDINAL_VARIANTS: Record<string, string> = {
+  "1": "(?:1ª?|I)",
+  "2": "(?:2ª?|II)",
+  "3": "(?:3ª?|III)",
+};
+
+function namePattern(name: string): string {
+  return [...name]
+    .map((ch) => {
+      if (ch === " ") return "\\s*";
+      if (ORDINAL_VARIANTS[ch]) return ORDINAL_VARIANTS[ch];
+      const lower = ch.toLowerCase();
+      if (ACCENT_CLASS[lower]) return ACCENT_CLASS[lower];
+      return ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("");
+}
+
+function normalizeRefName(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/ª/g, "")
+    .replace(/\s+/g, "")
+    .replace(/\.$/, "")
+    .replace(/^(iii|ii|i)(?=[a-z])/, (m) => ({ i: "1", ii: "2", iii: "3" })[m] ?? m);
+}
+
+// Dois níveis: com acento primeiro ("Jó" ≠ abreviatura "Jo" de João),
+// sem acento como reserva ("Genesis", "Corintios").
+function exactRefKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/ª/g, "")
+    .replace(/\s+/g, "")
+    .replace(/\.$/, "")
+    .replace(/^(iii|ii|i)(?=[a-záàâãéèêíìîóòôõúùûç])/, (m) =>
+      ({ i: "1", ii: "2", iii: "3" })[m] ?? m,
+    );
+}
+const REF_LOOKUP_EXACT = new Map<string, string>();
+const REF_LOOKUP_PLAIN = new Map<string, string>();
+for (const [name, abbrev] of REF_NAMES) {
+  REF_LOOKUP_EXACT.set(exactRefKey(name), abbrev);
+  REF_LOOKUP_PLAIN.set(normalizeRefName(name), abbrev);
+}
+for (const [abbrev] of TARGUM_BOOK_LIST) {
+  REF_LOOKUP_EXACT.set(exactRefKey(abbrev), abbrev);
+  if (!REF_LOOKUP_PLAIN.has(normalizeRefName(abbrev)))
+    REF_LOOKUP_PLAIN.set(normalizeRefName(abbrev), abbrev);
+}
+
+const REF_ALTERNATIVES = [
+  ...REF_NAMES.map(([n]) => namePattern(n)),
+  // Abreviaturas: "1Co", "Sl", "Gn." — exigem capítulo:versículo depois.
+  ...TARGUM_BOOK_LIST.map(([abbrev]) => `${namePattern(abbrev)}\\.?`),
+].sort((a, b) => b.length - a.length);
+
 const REF_PATTERN = new RegExp(
-  `(${REF_NAMES.map(([n]) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\s+(\\d{1,3}):(\\d{1,3})`,
-  "g",
+  `(?<![\\p{L}\\d])(${REF_ALTERNATIVES.join("|")})\\s*(\\d{1,3})\\s*(?::|\\.|,)\\s*(\\d{1,3})` +
+    `(?:\\s*[-–—]\\s*(?:\\d{1,3}\\s*:\\s*)?\\d{1,3})?` +
+    `(?:\\s*,\\s*\\d{1,3}(?!\\d))*`,
+  "giu",
 );
 
 function linkifyReferences(markdown: string): string {
   return markdown.replace(REF_PATTERN, (whole, name: string, ch: string, v: string) => {
-    const abbrev = REF_NAMES.find(([n]) => n === name)?.[1];
+    const abbrev =
+      REF_LOOKUP_EXACT.get(exactRefKey(name)) ??
+      REF_LOOKUP_PLAIN.get(normalizeRefName(name));
     if (!abbrev) return whole;
     return `[${whole}](#verseref/${abbrev}/${ch}/${v})`;
   });

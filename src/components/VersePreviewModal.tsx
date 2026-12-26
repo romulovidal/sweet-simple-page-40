@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, Loader2, X } from "lucide-react";
+import { getChapter } from "@/services/bibleApi";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  loadTargumChapter,
+  targumTransliteration,
+  type TargumChapterData,
+  type TargumVerse,
+} from "@/lib/targum";
+import { useBackHandler } from "@/hooks/useBackHandler";
+
+/**
+ * Modal de versículo conectado (pedido do Rômulo, 26/12/2026): clicar
+ * numa referência — na concordância "onde mais aparece" do Targum ou
+ * numa conexão bíblica — abre o texto específico daquele versículo sem
+ * perder o lugar. No Targum mostra as três camadas (original,
+ * transliteração, tradução fiel ou KJA de apoio rotulada); fora dele,
+ * o texto na versão em uso, com opção de ver no Targum ali mesmo.
+ */
+
+export interface VersePreviewRef {
+  abbrev: string;
+  name: string;
+  chapter: number;
+  verse: number;
+}
+
+export type VersePreviewTarget =
+  | ({ kind: "verse"; strong?: string } & VersePreviewRef)
+  | {
+      kind: "list";
+      /** Ex.: "רָעָה (Ro'eh) — onde mais aparece". */
+      title: string;
+      refs: VersePreviewRef[];
+      total: number;
+      strong?: string;
+    };
+
+interface Props {
+  target: VersePreviewTarget | null;
+  /** "targum": três camadas. "version": texto na versão em uso. */
+  display: "targum" | "version";
+  versionId?: string;
+  versionLabel?: string;
+  onClose: () => void;
+  /** Ir ao capítulo (navegação normal do app, mantendo o modo atual). */
+  onOpenChapter?: (abbrev: string, chapter: number, verse: number) => void;
+}
+
+type VerseState =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | {
+      kind: "targum";
+      book: TargumChapterData;
+      verse: TargumVerse;
+      translation: string | null;
+      fallback: boolean;
+      translating: boolean;
+    }
+  | { kind: "version"; text: string };
+
+const VersePreviewModal = ({
+  target,
+  display,
+  versionId,
+  versionLabel,
+  onClose,
+  onOpenChapter,
+}: Props) => {
+  const [current, setCurrent] = useState<VersePreviewRef | null>(null);
+  const [showTargum, setShowTargum] = useState(display === "targum");
+  const [state, setState] = useState<VerseState>({ kind: "loading" });
+  const runRef = useRef(0);
+
+  // Novo alvo: versículo abre direto; lista abre na lista de ocorrências.
+  useEffect(() => {
+    setShowTargum(display === "targum");
+    setCurrent(target?.kind === "verse" ? target : null);
+  }, [target, display]);
+
+  useBackHandler(!!target, onClose);
+
+  const load = useCallback(async () => {
+    if (!current) return;
+    const run = ++runRef.current;
+    setState({ kind: "loading" });
+    const { abbrev, chapter, verse } = current;
+    try {
+      if (!showTargum) {
+        const data = await getChapter(abbrev, chapter, versionId || "nvi");
+        if (runRef.current !== run) return;
+        const found = data.verses.find((v) => v.number === verse);
+        if (!found) throw new Error("Versículo não encontrado nesta versão.");
+        setState({ kind: "version", text: found.text });
+        return;
+      }
+      const book = await loadTargumChapter(abbrev, chapter);
+      if (runRef.current !== run) return;
+      const found = book.verses.find((v) => v.v === verse);
+      if (!found) {
+        throw new Error(
+          "Este versículo não está no texto original usado no Modo Targum.",
+        );
+      }
+      // Original + transliteração já aparecem; a tradução fiel vem da
+      // edge (cache permanente) e, se falhar, entra a KJA rotulada.
+      setState({
+        kind: "targum",
+        book,
+        verse: found,
+        translation: null,
+        fallback: false,
+        translating: true,
+      });
+      let translation: string | null = null;
+      try {
+        const { data, error } = await supabase.functions.invoke(
+          "targum-chapter",
+          { body: { book: abbrev, chapter, verses: [verse] } },
+        );
+        if (error) throw error;
+        const rows = (data as { verses?: { v: number; translation: string }[] })
+          ?.verses;
+        translation =
+          rows?.find((r) => r.v === verse)?.translation ?? rows?.[0]?.translation ?? null;
+      } catch (err) {
+        console.error("[targum] modal tradução:", err);
+      }
+      if (runRef.current !== run) return;
+      if (translation) {
+        setState({
+          kind: "targum",
+          book,
+          verse: found,
+          translation,
+          fallback: false,
+          translating: false,
+        });
+        return;
+      }
+      let fallbackText: string | null = null;
+      try {
+        const kja = await getChapter(abbrev, chapter, "kja");
+        fallbackText =
+          kja.verses.find((v) => v.number === verse)?.text ?? null;
+      } catch (err) {
+        console.error("[targum] modal fallback KJA:", err);
+      }
+      if (runRef.current !== run) return;
+      setState({
+        kind: "targum",
+        book,
+        verse: found,
+        translation: fallbackText,
+        fallback: !!fallbackText,
+        translating: false,
+      });
+    } catch (err) {
+      if (runRef.current !== run) return;
+      setState({
+        kind: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Não foi possível abrir este versículo agora.",
+      });
+    }
+  }, [current, showTargum, versionId]);
+
+  useEffect(() => {
+    if (current) void load();
+    return () => {
+      runRef.current++;
+    };
+  }, [current, load]);
+
+  if (!target) return null;
+
+  const isList = target.kind === "list" && !current;
+  const strong = target.strong;
+  const title = current
+    ? `${current.name} ${current.chapter}:${current.verse}`
+    : target.kind === "list"
+      ? target.title
+      : "";
+
+  return (
+    <div
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[2rem] sm:rounded-[2rem] border border-amber-600/40 px-5 py-5 shadow-2xl animate-fade-up"
+        style={{
+          background:
+            "linear-gradient(180deg, hsl(var(--dark-bg)) 0%, hsl(var(--dark-card)) 100%)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            {target.kind === "list" && current && (
+              <button
+                onClick={() => setCurrent(null)}
+                className="p-2 rounded-xl bg-amber-500/15 active:scale-95"
+                aria-label="Voltar às ocorrências"
+              >
+                <ArrowLeft className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <p className="font-scripture text-lg font-bold leading-tight text-dark-text truncate">
+                {title}
+              </p>
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                {isList
+                  ? `${target.total} ocorrências — toque numa referência`
+                  : showTargum
+                    ? "א Modo Targum"
+                    : versionLabel || "Versão em uso"}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-xl bg-[hsl(var(--dark-card))] active:scale-95 shrink-0"
+            aria-label="Fechar"
+          >
+            <X className="w-4 h-4 text-dark-muted" />
+          </button>
+        </div>
+
+        {isList && target.kind === "list" && (
+          <div className="mt-4">
+            <p className="flex flex-wrap gap-1.5">
+              {target.refs.map((r, i) => (
+                <button
+                  key={i}
+                  onClick={() => setCurrent(r)}
+                  className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[12px] font-semibold text-amber-800 dark:text-amber-200 active:scale-95"
+                >
+                  {r.name} {r.chapter}:{r.verse}
+                </button>
+              ))}
+            </p>
+            {target.total > target.refs.length && (
+              <p className="mt-3 text-xs text-dark-muted">
+                Mostrando {target.refs.length} de {target.total} ocorrências.
+              </p>
+            )}
+          </div>
+        )}
+
+        {current && state.kind === "loading" && (
+          <div className="flex flex-col items-center justify-center py-14 gap-3">
+            <Loader2 className="w-7 h-7 animate-spin text-amber-500" />
+            <p className="text-sm text-dark-muted">Abrindo o versículo…</p>
+          </div>
+        )}
+
+        {current && state.kind === "error" && (
+          <div className="py-10 text-center">
+            <p className="text-sm text-destructive">{state.message}</p>
+            <button
+              onClick={() => void load()}
+              className="mt-3 text-sm font-bold text-amber-700 dark:text-amber-300 underline"
+            >
+              Tentar de novo
+            </button>
+          </div>
+        )}
+
+        {current && state.kind === "version" && (
+          <p className="font-scripture mt-4 text-[18px] leading-relaxed text-dark-text">
+            {state.text}
+          </p>
+        )}
+
+        {current && state.kind === "targum" && (
+          <div className="mt-3">
+            <p
+              dir={state.book.dir}
+              lang={state.book.lang}
+              className={`targum-original text-[26px] leading-[1.9] text-dark-text ${
+                state.book.dir === "rtl" ? "text-right" : "text-left"
+              }`}
+            >
+              {state.verse.w.map((w, wi) => (
+                <span key={wi}>
+                  <span
+                    className={
+                      strong && w[3] === strong
+                        ? "rounded bg-amber-500/35 px-0.5 font-bold"
+                        : undefined
+                    }
+                  >
+                    {w[0]}
+                  </span>
+                  {w[0].endsWith("־") ? "" : " "}
+                </span>
+              ))}
+            </p>
+            <p className="mt-1 text-[15px] italic leading-relaxed text-dark-muted">
+              {targumTransliteration(state.verse)}
+            </p>
+            {state.translating ? (
+              <p className="mt-3 flex items-center gap-2 text-sm text-dark-muted">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Traduzindo do original…
+              </p>
+            ) : state.translation ? (
+              <>
+                {state.fallback && (
+                  <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    KJA — tradução de apoio
+                  </p>
+                )}
+                <p className="font-scripture mt-2 text-[17px] leading-relaxed text-dark-text">
+                  {state.translation}
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-destructive">
+                Não foi possível traduzir agora.
+              </p>
+            )}
+          </div>
+        )}
+
+        {current && state.kind !== "loading" && (
+          <div className="mt-5 flex flex-wrap gap-2">
+            {!showTargum && (
+              <button
+                onClick={() => setShowTargum(true)}
+                className="rounded-full bg-amber-500 px-4 py-2 text-[13px] font-bold text-black active:scale-95"
+              >
+                א Ver no Modo Targum
+              </button>
+            )}
+            {onOpenChapter && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenChapter(current.abbrev, current.chapter, current.verse);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-4 py-2 text-[13px] font-bold text-amber-800 dark:text-amber-200 active:scale-95"
+              >
+                <BookOpen className="w-4 h-4" />
+                Ir ao capítulo
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default VersePreviewModal;

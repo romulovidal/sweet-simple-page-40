@@ -1157,7 +1157,16 @@ const BiblePage = () => {
                       : selTexts.map((v) => `${v.number} ${v.text}`).join("\n");
                     return (
                       <>
-                        <AIConnections reference={selRef} text={selText} enabled={aiFeatures.connections} label="Conexões" />
+                        <AIConnections
+                          reference={selRef}
+                          text={selText}
+                          enabled={aiFeatures.connections}
+                          label="Conexões"
+                          targumMode={targumMode}
+                          versionId={bibleVersion}
+                          versionLabel={getVersionById(bibleVersion).shortName}
+                          onOpenChapter={(abbrev, ch, v) => go(readingStep(abbrev, ch, v))}
+                        />
                         <AIWordMeaning reference={selRef} text={selText} enabled={aiFeatures.word_meaning} label="Significado" />
                         <AITimeline reference={selRef} text={selText} enabled={aiFeatures.timeline} label="Linha do Tempo" />
                         {(isAdmin || isAuxiliar) && (

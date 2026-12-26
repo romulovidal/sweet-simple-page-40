@@ -12,16 +12,61 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useAIStream } from "@/hooks/useAIStream";
 import ShareMenu from "@/components/ShareMenu";
 import { useBackHandler } from "@/hooks/useBackHandler";
+import VersePreviewModal, {
+  type VersePreviewTarget,
+} from "@/components/VersePreviewModal";
+import { TARGUM_BOOK_LIST } from "@/lib/targumStudy";
+
+// Referências citadas pela IA viram clicáveis: abrir o versículo
+// conectado num modal, sem perder o lugar (pedido do Rômulo, 26/12).
+const REF_ALIASES: Record<string, string> = {
+  Salmo: "sl",
+  Cantares: "ct",
+  "Cântico dos Cânticos": "ct",
+  Eclesiastes: "ec",
+  Apocalipse: "ap",
+};
+const REF_NAMES: [string, string][] = [
+  ...TARGUM_BOOK_LIST.map(([abbrev, name]) => [name, abbrev] as [string, string]),
+  ...Object.entries(REF_ALIASES).map(([name, abbrev]) => [name, abbrev] as [string, string]),
+].sort((a, b) => b[0].length - a[0].length);
+const REF_PATTERN = new RegExp(
+  `(${REF_NAMES.map(([n]) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\s+(\\d{1,3}):(\\d{1,3})`,
+  "g",
+);
+
+function linkifyReferences(markdown: string): string {
+  return markdown.replace(REF_PATTERN, (whole, name: string, ch: string, v: string) => {
+    const abbrev = REF_NAMES.find(([n]) => n === name)?.[1];
+    if (!abbrev) return whole;
+    return `[${whole}](#verseref/${abbrev}/${ch}/${v})`;
+  });
+}
 
 interface Props {
   reference: string;
   text: string;
   enabled: boolean;
   label?: string;
+  /** No Targum o modal mostra as três camadas; fora, a versão em uso. */
+  targumMode?: boolean;
+  versionId?: string;
+  versionLabel?: string;
+  onOpenChapter?: (abbrev: string, chapter: number, verse: number) => void;
 }
 
-const AIConnections = ({ reference, text, enabled, label }: Props) => {
+const AIConnections = ({
+  reference,
+  text,
+  enabled,
+  label,
+  targumMode,
+  versionId,
+  versionLabel,
+  onOpenChapter,
+}: Props) => {
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<VersePreviewTarget | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const { content, loading, run, reset } = useAIStream();
   useBackHandler(open, () => setOpen(false));
@@ -127,7 +172,44 @@ const AIConnections = ({ reference, text, enabled, label }: Props) => {
             )}
             {content && (
               <div className="prose prose-sm prose-invert max-w-none text-[hsl(var(--dark-text))] prose-headings:text-emerald-700 dark:prose-headings:text-emerald-400 prose-strong:text-emerald-700 dark:prose-strong:text-emerald-300 prose-p:text-sm prose-p:leading-[1.8] prose-p:my-4 prose-li:marker:text-emerald-500 prose-h2:border-b prose-h2:border-emerald-500/20 prose-h2:pb-2 prose-table:w-full prose-table:min-w-[540px] prose-table:border prose-table:border-black/10 dark:prose-table:border-white/15 prose-tr:even:bg-black/[0.03] dark:prose-tr:even:bg-white/[0.02] prose-table:text-[13px] prose-th:bg-emerald-500/10 prose-th:text-emerald-700 dark:prose-th:text-emerald-300 prose-th:px-3 prose-th:py-3 prose-th:border prose-th:border-black/10 dark:prose-th:border-white/15 prose-td:px-3 prose-td:py-3 prose-td:border prose-td:border-black/10 dark:prose-td:border-white/15 prose-hr:my-8 prose-hr:border-black/10 dark:prose-hr:border-white/10 prose-ul:my-4 prose-ol:my-4 prose-li:my-2 prose-table:my-6 prose-mark:bg-emerald-400/25 prose-mark:text-emerald-900 dark:prose-mark:text-emerald-100 prose-mark:px-1 prose-mark:rounded">
-                <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[rehypeRaw, [rehypeSanitize, aiSanitizeSchema]]} components={aiMarkdownComponents}>{normalizeAiMarkdown(content)}</ReactMarkdown>
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm, remarkBreaks]}
+                  rehypePlugins={[rehypeRaw, [rehypeSanitize, aiSanitizeSchema]]}
+                  components={{
+                    ...aiMarkdownComponents,
+                    a: ({ href, children }) => {
+                      const m = href?.match(/^#verseref\/([a-z0-9]+)\/(\d+)\/(\d+)$/);
+                      if (!m) {
+                        return (
+                          <a href={href} target="_blank" rel="noreferrer">
+                            {children}
+                          </a>
+                        );
+                      }
+                      const name =
+                        TARGUM_BOOK_LIST.find(([a]) => a === m[1])?.[1] ?? m[1];
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreview({
+                              kind: "verse",
+                              abbrev: m[1],
+                              name,
+                              chapter: Number(m[2]),
+                              verse: Number(m[3]),
+                            })
+                          }
+                          className="font-bold text-emerald-700 dark:text-emerald-300 underline decoration-dotted underline-offset-2 active:scale-95"
+                        >
+                          {children}
+                        </button>
+                      );
+                    },
+                  }}
+                >
+                  {linkifyReferences(normalizeAiMarkdown(content))}
+                </ReactMarkdown>
               </div>
             )}
             {loading && content && (
@@ -148,6 +230,18 @@ const AIConnections = ({ reference, text, enabled, label }: Props) => {
       </Sheet>
 
       <ShareMenu text={shareText} open={shareOpen} onClose={() => setShareOpen(false)} />
+
+      <VersePreviewModal
+        target={preview}
+        display={targumMode ? "targum" : "version"}
+        versionId={versionId}
+        versionLabel={versionLabel}
+        onClose={() => setPreview(null)}
+        onOpenChapter={(abbrev, ch, v) => {
+          setOpen(false);
+          onOpenChapter?.(abbrev, ch, v);
+        }}
+      />
     </>
   );
 };

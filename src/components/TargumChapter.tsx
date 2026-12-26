@@ -10,6 +10,9 @@ import {
   wordLesson,
   type LexEntry,
 } from "@/lib/targumStudy";
+import VersePreviewModal, {
+  type VersePreviewTarget,
+} from "@/components/VersePreviewModal";
 import {
   TARGUM_NOTICE,
   loadTargumChapter,
@@ -84,6 +87,8 @@ const TargumChapter = ({
   const [lex, setLex] = useState<{ strong: string; entry: LexEntry | null } | null>(null);
   const [grammarVerse, setGrammarVerse] = useState<number | null>(null);
   const [showTenses, setShowTenses] = useState(false);
+  // Modal da concordância: referência abre o versículo conectado aqui.
+  const [preview, setPreview] = useState<VersePreviewTarget | null>(null);
   const [nuance, setNuance] = useState<Map<number, { loading?: boolean; title?: string; text?: string; error?: string }>>(new Map());
   const runRef = useRef(0);
 
@@ -479,10 +484,17 @@ const TargumChapter = ({
                           return (
                             <button
                               key={ri}
-                              disabled={here || !onOpenVerse}
+                              disabled={here}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onOpenVerse?.(abbrev, r[1], r[2]);
+                                setPreview({
+                                  kind: "verse",
+                                  abbrev,
+                                  name,
+                                  chapter: r[1],
+                                  verse: r[2],
+                                  strong: w[3],
+                                });
                               }}
                               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                                 here
@@ -495,9 +507,30 @@ const TargumChapter = ({
                           );
                         })}
                         {entry[2] > 24 && (
-                          <span className="px-1 py-0.5 text-[11px] text-dark-muted">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreview({
+                                kind: "list",
+                                title: `${entry[0]} (${entry[1]}) — onde mais aparece`,
+                                total: entry[2],
+                                strong: w[3],
+                                refs: entry[3].map((r) => {
+                                  const [abbrev, name] =
+                                    TARGUM_BOOK_LIST[r[0]] || ["", ""];
+                                  return {
+                                    abbrev,
+                                    name,
+                                    chapter: r[1],
+                                    verse: r[2],
+                                  };
+                                }),
+                              });
+                            }}
+                            className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-black active:scale-95"
+                          >
                             e mais {entry[2] - 24} ocorrências
-                          </span>
+                          </button>
                         )}
                       </p>
                     </>
@@ -580,7 +613,12 @@ const TargumChapter = ({
         );
       })}
 
-
+      <VersePreviewModal
+        target={preview}
+        display="targum"
+        onClose={() => setPreview(null)}
+        onOpenChapter={onOpenVerse}
+      />
     </div>
   );
 };

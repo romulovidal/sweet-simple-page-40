@@ -133,7 +133,10 @@ const VersePreviewModal = ({
       if (target?.kind === "list" && current) setCurrent(null);
       else onClose();
     },
-    current ? "verse" : "list",
+    // Verse target: key estável desde a abertura (current ainda é null
+    // no 1º render) — rearmar aqui disparava history.back() de limpeza
+    // contra o modal recém-aberto. Só a lista rearma list→verse.
+    target?.kind === "list" ? (current ? "verse" : "list") : "verse",
   );
 
   // Trava a rolagem do fundo enquanto o modal está aberto; a rolagem

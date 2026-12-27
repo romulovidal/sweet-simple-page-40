@@ -58,14 +58,13 @@ export function useBackHandler(active: boolean, onBack: () => void, rearmKey?: u
       if (window.history.state?.__backHandler === stateId) {
         consumed = true;
         syntheticPops.add(stateId);
-        // Clear the marker after the popstate event has been processed.
-        const clear = () => {
-          syntheticPops.delete(stateId);
-          window.removeEventListener("popstate", clear);
-        };
-        window.addEventListener("popstate", clear);
-        // Safety net: clear after a tick even if no popstate fires.
-        setTimeout(() => syntheticPops.delete(stateId), 50);
+        // Clear ONLY on a timer, never in a popstate listener: listeners
+        // run in registration order, so a clear-listener registered here
+        // runs BEFORE the next handler's listener for the same synthetic
+        // pop — the marker vanished first and the new handler read our
+        // own cleanup back() as a user back press, closing the overlay
+        // that had just opened (Conexões reference modal, 27/12/2026).
+        setTimeout(() => syntheticPops.delete(stateId), 300);
         window.history.back();
       }
     };
